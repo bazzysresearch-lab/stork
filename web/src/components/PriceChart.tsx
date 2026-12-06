@@ -56,7 +56,11 @@ function buildCandles(token: TokenInfo, trades: Trade[], secs: number, scale: nu
   return out;
 }
 
+let PREFIX = "";
 function fmt(v: number): string {
+  return PREFIX + fmtRaw(v);
+}
+function fmtRaw(v: number): string {
   if (v === 0) return "0";
   if (v >= 1000) return compact(v);
   if (v >= 1) return v.toFixed(4);
@@ -64,16 +68,20 @@ function fmt(v: number): string {
   return v.toPrecision(4).replace(/e-(\d+)$/, (_, e) => `e-${e}`);
 }
 
-export function PriceChart({ token, trades }: { token: TokenInfo; trades: Trade[] }) {
+/** TradingView Lightweight Charts candles of a coin, in USD when the pair's dollar price is known (like pump.fun). */
+export function PriceChart({ token, trades, usd = 0 }: { token: TokenInfo; trades: Trade[]; usd?: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [frame, setFrame] = useState<(typeof FRAMES)[number]>(FRAMES[1]);
+  const [frame, setFrame] = useState<(typeof FRAMES)[number]>(FRAMES[0]);
   const [mode, setMode] = useState<"price" | "mcap">("mcap");
   const [hover, setHover] = useState<Candle | null>(null);
+  const [cur, setCur] = useState<"usd" | "quote">("usd");
+  const inUsd = cur === "usd" && usd > 0;
   const q = token.quoteMeta.symbol;
+  PREFIX = inUsd ? "$" : "";
 
   const candles = useMemo(
-    () => buildCandles(token, trades, frame.secs, mode === "mcap" ? SUPPLY : 1),
-    [token, trades, frame, mode],
+    () => buildCandles(token, trades, frame.secs, (mode === "mcap" ? SUPPLY : 1) * (inUsd ? usd : 1)),
+    [token, trades, frame, mode, inUsd, usd],
   );
   const shown = hover ?? candles[candles.length - 1];
   const change = shown ? ((shown.close - shown.open) / (shown.open || 1)) * 100 : 0;
@@ -132,7 +140,7 @@ export function PriceChart({ token, trades }: { token: TokenInfo; trades: Trade[
       setHover(typeof p.time === "number" ? (byTime.get(p.time) ?? null) : null);
     });
     return () => chart.remove();
-  }, [candles, frame]);
+  }, [candles, frame, inUsd]);
 
   return (
     <div>
@@ -152,6 +160,12 @@ export function PriceChart({ token, trades }: { token: TokenInfo; trades: Trade[
             Price
           </button>
         </div>
+        {usd > 0 && (
+          <div className="flex gap-1">
+            <button className="chip" aria-pressed={inUsd} onClick={() => setCur("usd")}>USD</button>
+            <button className="chip" aria-pressed={!inUsd} onClick={() => setCur("quote")}>{q}</button>
+          </div>
+        )}
         {shown && (
           <p className="num ml-auto flex flex-wrap gap-x-3 text-xs text-muted">
             <span>O <b className="font-medium text-white">{fmt(shown.open)}</b></span>
@@ -162,7 +176,7 @@ export function PriceChart({ token, trades }: { token: TokenInfo; trades: Trade[
               {change >= 0 ? "+" : ""}
               {change.toFixed(2)}%
             </span>
-            <span>Vol <b className="font-medium text-white">{compact(shown.volume)} {q}</b></span>
+            <span>Vol <b className="font-medium text-white">{inUsd ? `$${compact(shown.volume * usd)}` : `${compact(shown.volume)} ${q}`}</b></span>
           </p>
         )}
       </div>
@@ -170,7 +184,7 @@ export function PriceChart({ token, trades }: { token: TokenInfo; trades: Trade[
         ref={ref}
         className="h-[420px] w-full"
         role="img"
-        aria-label={`${mode === "mcap" ? "Market cap" : "Price"} candlestick chart for ${token.symbol} in ${q}`}
+        aria-label={`${mode === "mcap" ? "Market cap" : "Price"} candlestick chart for ${token.symbol} in ${inUsd ? "USD" : q}`}
       />
     </div>
   );

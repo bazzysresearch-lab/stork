@@ -73,7 +73,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
         </div>
 
         <div className="card p-4">
-          <PriceChart token={t} trades={trades.data ?? []} />
+          <PriceChart token={t} trades={trades.data ?? []} usd={px} />
         </div>
 
         {t.meta.description && <p className="text-muted">{t.meta.description}</p>}

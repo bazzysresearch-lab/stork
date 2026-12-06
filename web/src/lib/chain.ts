@@ -275,6 +275,27 @@ const SEL_TRANSFER = hash.getSelectorFromName("Transfer");
 export async function getTrades(token: TokenInfo): Promise<Trade[]> {
   if (PREVIEW_MODE) return previewTrades(token);
   if (!token.poolKey) return [];
+  if (inBrowser) return fromApi<Trade[]>(`/api/trades?address=${encodeURIComponent(token.address)}`);
+  return getTradesDirect(token);
+}
+
+const blockTimes = new Map<number, number>();
+/** Real block timestamps (server only, cached forever: blocks never change). */
+async function timesOf(blocks: number[]): Promise<Map<number, number>> {
+  const missing = [...new Set(blocks)].filter((b) => !blockTimes.has(b));
+  await mapLimit(missing.slice(-300), 6, async (b) => {
+    try {
+      const blk = (await provider.getBlockWithTxHashes(b)) as { timestamp: number };
+      blockTimes.set(b, Number(blk.timestamp));
+    } catch {
+      /* fall back to the estimate */
+    }
+  });
+  return blockTimes;
+}
+
+export async function getTradesDirect(token: TokenInfo): Promise<Trade[]> {
+  if (!token.poolKey) return [];
   const core = BigInt(await ekuboCore());
   const lp = BigInt(LAUNCHPAD_ADDRESS);
   const [events, st, latest] = await Promise.all([
@@ -291,7 +312,8 @@ export async function getTrades(token: TokenInfo): Promise<Trade[]> {
     .map((e) => ({ from: BigInt(e.keys[1]), to: BigInt(e.keys[2]), amount: BigInt(e.data[0]) + (BigInt(e.data[1] ?? 0) << 128n), tx: e.transaction_hash, block: e.block_number ?? 0 }));
   const firstBlock = transfers.find((t) => t.to === core)?.block ?? latest.block_number;
   const span = Math.max(1, latest.block_number - firstBlock);
-  const timeOf = (block: number) => Math.round(token.launchedAt + ((latest.timestamp - token.launchedAt) * Math.max(0, block - firstBlock)) / span);
+  const known = inBrowser ? new Map<number, number>() : await timesOf(transfers.map((t) => t.block));
+  const timeOf = (block: number) => known.get(block) ?? Math.round(token.launchedAt + ((latest.timestamp - token.launchedAt) * Math.max(0, block - firstBlock)) / span);
 
   const byTx = new Map<string, T[]>();
   for (const t of transfers) byTx.set(t.tx, [...(byTx.get(t.tx) ?? []), t]);
