@@ -396,8 +396,8 @@ pub mod StorkLaunchpad {
                     * self.creator_max_initial_buy_bps.read()
                     / curve::BPS;
                 assert(tokens_out <= cap, Errors::CREATOR_CAP);
-            } else if c.buy_limit
-                && get_block_timestamp() < c.launched_at + self.snipe_window_secs.read() {
+            } else if c.buy_limit && get_block_timestamp() < c.launched_at
+                + self.snipe_window_secs.read() {
                 let cap = curve::TOTAL_SUPPLY * self.snipe_max_buy_bps.read() / curve::BPS;
                 assert(tokens_out <= cap, Errors::SNIPE_CAP);
             }
