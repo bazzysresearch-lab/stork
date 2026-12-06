@@ -51032,7 +51032,8 @@ async function main() {
   async function readTreasury() {
     const { hash: h } = await Promise.resolve().then(() => (init_dist(), dist_exports));
     const v = await provider.getStorageAt(LAUNCHPAD, h.starknetKeccak("treasury"));
-    return num.toHex(String(v));
+    const raw = v?.value ?? v;
+    return num.toHex(String(raw));
   }
   const isTreasury = BigInt(treasury) === BigInt(s.address);
   log("launchpad treasury", treasury, isTreasury ? "(this bot)" : "(NOT this bot: fees go elsewhere until set_treasury)");

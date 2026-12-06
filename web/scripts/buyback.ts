@@ -145,7 +145,8 @@ async function main() {
     // treasury is not in get_config; read the storage var by name
     const { hash: h } = await import("starknet");
     const v = await provider.getStorageAt(LAUNCHPAD, h.starknetKeccak("treasury"));
-    return num.toHex(String(v));
+    const raw = (v as unknown as { value?: string })?.value ?? v;
+    return num.toHex(String(raw));
   }
   const isTreasury = BigInt(treasury) === BigInt(s.address);
   log("launchpad treasury", treasury, isTreasury ? "(this bot)" : "(NOT this bot: fees go elsewhere until set_treasury)");
