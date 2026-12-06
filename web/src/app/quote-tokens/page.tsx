@@ -46,7 +46,7 @@ export default function QuoteTokensPage() {
       </div>
 
       <h2 className="mt-10 text-xl font-bold">How a token gets listed</h2>
-      <p className="mt-1 text-muted">A token is added when it passes every check below. The list is enforced by the launch contract, and changes are made by the Stork multisig.</p>
+      <p className="mt-1 text-muted">A token is added when it passes every check below. The list is enforced by the launch contract, and changes are made by the Stork team.</p>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         {RULES.map(([k, v]) => (
           <div key={k} className="card p-4">
