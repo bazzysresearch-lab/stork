@@ -116,3 +116,10 @@ export const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || (NETWORK
 export const SOL_TOKEN = "0x1e70aedffd376afe33cebdf51ed5365131dccb2a5b2cb36d02b785442912b9b";
 /** AVNU's swap service: finds the best route between two Starknet tokens. Mainnet only. */
 export const AVNU_API = "https://starknet.api.avnu.fi";
+
+/** Solark's own token on Solana (launched on pump.fun). Platform fees buy it back. */
+export const SOLARK_MINT = process.env.NEXT_PUBLIC_SOLARK_MINT || "AvBWpzKwfxkEuz8BZa8eGkE9EEZYGCEWfiKn4aoGpump";
+/** The buyback bot's Solana wallet, once it runs. Empty until then. */
+export const BUYBACK_WALLET = process.env.NEXT_PUBLIC_BUYBACK_WALLET || "";
+/** "burn" or "keep": what happens to the bought $SOLARK. */
+export const BUYBACK_MODE = process.env.NEXT_PUBLIC_BUYBACK_MODE === "keep" ? "keep" : "burn";

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { BuySteps } from "@/components/BuySteps";
+import { FlywheelPanel } from "@/components/FlywheelPanel";
 import { TokenCard } from "@/components/TokenCard";
 import { listTokens } from "@/lib/chain";
 import { useAsync } from "@/lib/hooks";
@@ -51,6 +52,8 @@ export default function HomePage() {
       <div className="mt-16">
         <BuySteps />
       </div>
+
+      <FlywheelPanel />
 
       <section id="explore" className="mt-16 scroll-mt-28">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
