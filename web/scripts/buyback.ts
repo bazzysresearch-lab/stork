@@ -160,6 +160,8 @@ async function main() {
   log("treasury fees waiting", Object.fromEntries(Object.entries(pending).map(([k, v]) => [k.slice(0, 10), v.toString()])));
   if (cmd === "status") return;
   if (cmd !== "run") throw new Error("usage: setup | status | run");
+  const deployed = await provider.getClassHashAt(s.address).then(() => true, () => false);
+  if (!deployed) return log("the bot's Starknet account is not deployed yet: nothing to do until it is");
   if (!isTreasury) log("treasury is not this bot: collecting still helps creators, but withdrawn fees go to", treasury);
 
   // ---- 1. collect pool fees and withdraw the treasury share ----
