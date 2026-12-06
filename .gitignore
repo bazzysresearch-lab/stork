@@ -1,0 +1,9 @@
+node_modules/
+.next/
+target/
+.snfoundry_cache/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+snfoundry_trace/
