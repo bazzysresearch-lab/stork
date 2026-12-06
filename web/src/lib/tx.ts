@@ -58,8 +58,3 @@ export function txError(e: unknown): string {
   const clean = msg.replace(/stork[:_ ]*/gi, "");
   return clean.length > 140 ? clean.slice(0, 140) + "…" : clean;
 }
-
-/** Collect a coin's pool fees. With buyback on, the platform's share buys the coin back and burns it. */
-export function burnNowCalls(token: string): Call[] {
-  return [lp("collect_pool_fees", { token })];
-}

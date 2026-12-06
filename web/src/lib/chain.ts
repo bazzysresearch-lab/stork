@@ -378,27 +378,3 @@ export async function getPoolPriceX128(core: string, key: PoolKey): Promise<bigi
   const sqrt = BigInt(res[0]) + (BigInt(res[1]) << 128n);
   return (sqrt * sqrt) >> 128n;
 }
-
-// ---- buyback and burn ---------------------------------------------------------------------
-
-const SEL_BUYBACK = hash.getSelectorFromName("BuybackBurned");
-
-export type Burn = { token: string; quote: string; quoteSpent: bigint; tokensBought: bigint; tokensBurned: bigint; tx: string; block: number };
-
-/** Every buyback-and-burn so far, newest first. Optionally for one coin. */
-export async function getBurns(token?: string): Promise<Burn[]> {
-  if (PREVIEW_MODE) return [];
-  const events = await allEvents(token ? [[SEL_BUYBACK], [token]] : [[SEL_BUYBACK]]);
-  const u256 = (d: string[], i: number) => BigInt(d[i]) + (BigInt(d[i + 1]) << 128n);
-  return events
-    .map((e) => ({
-      token: normalizeAddress(BigInt(e.keys[1])),
-      quote: normalizeAddress(BigInt(e.data[0])),
-      quoteSpent: u256(e.data, 1),
-      tokensBought: u256(e.data, 3),
-      tokensBurned: u256(e.data, 5),
-      tx: e.transaction_hash,
-      block: e.block_number ?? 0,
-    }))
-    .reverse();
-}
