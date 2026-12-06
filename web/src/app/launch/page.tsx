@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
-import { PREVIEW_MODE, SITE_URL, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
+import { KNOWN_QUOTES, PREVIEW_MODE, SITE_URL, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
 import { feeOf, tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { useAsync } from "@/lib/hooks";
@@ -34,7 +34,11 @@ export default function LaunchPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const quote = (quotes.data ?? []).find((q) => q.address === quoteAddr) ?? quotes.data?.[0];
+  // USDC first: it is what Solana buyers bring over
+  const quote =
+    (quotes.data ?? []).find((q) => q.address === quoteAddr) ??
+    (quotes.data ?? []).find((q) => BigInt(q.address) === BigInt(USDC)) ??
+    quotes.data?.[0];
   const cfg = config.data;
 
   const preview = useMemo(() => {
@@ -49,6 +53,7 @@ export default function LaunchPage() {
 
   // wallet balances of the pair token and the launch-fee token, to warn before the wallet popup fails
   const feeToken = cfg?.creationFeeToken;
+  const feeMeta = (feeToken && KNOWN_QUOTES[normalizeAddress(feeToken)]) || { symbol: "STRK", decimals: 18 };
   const balances = useAsync(async () => {
     if (PREVIEW_MODE || !address || !quote || !feeToken) return null;
     const [q, f] = await Promise.all([balanceOf(quote.address, address), balanceOf(feeToken, address)]);
@@ -62,10 +67,10 @@ export default function LaunchPage() {
       const need = preview.gross + cfg.creationFeeAmount;
       return b.q < need ? `You need ${formatUnits(need, quote.meta.decimals, 2)} ${quote.meta.symbol} (first buy plus the launch fee) and a little more for gas. This wallet has ${formatUnits(b.q, quote.meta.decimals, 2)}.` : null;
     }
-    if (b.f < cfg.creationFeeAmount) return `The launch fee is ${formatUnits(cfg.creationFeeAmount, 18, 2)} STRK. This wallet has ${formatUnits(b.f, 18, 2)} STRK.`;
+    if (b.f < cfg.creationFeeAmount) return `The launch fee is ${formatUnits(cfg.creationFeeAmount, feeMeta.decimals, 2)} ${feeMeta.symbol}. This wallet has ${formatUnits(b.f, feeMeta.decimals, 2)} ${feeMeta.symbol}.`;
     if (b.q < preview.gross) return `Your first buy is ${formatUnits(preview.gross, quote.meta.decimals, 4)} ${quote.meta.symbol}. This wallet has ${formatUnits(b.q, quote.meta.decimals, 4)}.`;
     return null;
-  }, [balances.data, cfg, quote, preview]);
+  }, [balances.data, cfg, quote, preview, feeMeta.symbol, feeMeta.decimals]);
 
   const maxPct = cfg ? Number(cfg.creatorMaxInitialBuyBps) / 100 : 5;
   const tooBig = !!preview && preview.pct > maxPct;
@@ -118,7 +123,7 @@ export default function LaunchPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="name">Name</label>
-              <input id="name" className="input" maxLength={32} placeholder="Baby Stork" value={name} onChange={(e) => setName(e.target.value)} />
+              <input id="name" className="input" maxLength={32} placeholder="Solar Cat" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div>
               <label className="label" htmlFor="symbol">Ticker</label>
@@ -195,7 +200,7 @@ export default function LaunchPage() {
             <Row k="Graduates at" v={preview && quote ? `≈ ${compact(preview.startMcap * 14.7)} ${quote.meta.symbol}` : "…"} />
             <Row k="Trading fee" v={cfg ? `${Number(cfg.tradeFeeBps) / 100}%` : "…"} />
             <Row k="Your share of fees" v={cfg ? `${Number(cfg.creatorShareBps) / 100}%` : "…"} />
-            <Row k="Launch fee" v={cfg ? `${formatUnits(cfg.creationFeeAmount, 18, 2)} STRK` : "…"} />
+            <Row k="Launch fee" v={cfg ? `${formatUnits(cfg.creationFeeAmount, feeMeta.decimals, 2)} ${feeMeta.symbol}` : "…"} />
           </dl>
         </div>
         <div className="card p-5 text-sm text-muted">

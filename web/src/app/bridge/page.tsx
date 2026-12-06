@@ -26,7 +26,7 @@ export default function BridgePage() {
     <div className="mx-auto max-w-5xl">
       <h1 className="hero-title text-4xl">Bridge to Starknet</h1>
       <p className="mt-2 max-w-2xl text-muted">
-        Move funds to Starknet from Ethereum, Base, Arbitrum, Solana, other chains and major exchanges, without leaving Stork. The bridge is run by Layerswap; Stork never holds your funds.
+        Move funds to Starknet from Ethereum, Base, Arbitrum, Solana, other chains and major exchanges, without leaving Solark. The bridge is run by Layerswap; Solark never holds your funds.
       </p>
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="card overflow-hidden p-2">

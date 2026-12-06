@@ -19,13 +19,13 @@ export const PREVIEW_QUOTES: QuoteToken[] = [
 
 const SAMPLES: [string, string, number, number, number, string][] = [
   // name, symbol, quote index, progress %, age minutes, description
-  ["Baby Stork", "BSTORK", 0, 62, 34, "The first hatchling on Stork. Delivered fresh."],
+  ["Solar Cat", "SCAT", 0, 62, 34, "The first cat to cross from Solana."],
   ["Cairo Cat", "CCAT", 0, 18, 9, "Nine lives, one proof."],
   ["Proof of Vibes", "VIBES", 1, 91, 210, "Validity rollup, valid vibes."],
   ["Ekubo Egg", "EGG", 5, 44, 77, "Paired with EKUBO. Hatches at graduation."],
   ["Satoshi's Pigeon", "PIGEON", 3, 100, 1440, "Carrier pigeon for the BTCFi era."],
   ["Lord of Memes", "LOM", 6, 7, 3, "For the realm."],
-  ["Stable Stork", "SSTORK", 2, 29, 120, "Boring quote, exciting bird."],
+  ["Stable Arc", "SARC", 2, 29, 120, "Boring quote, exciting arc."],
   ["zkFrog", "ZKFROG", 4, 73, 300, "It knows, but it will not tell."],
 ];
 

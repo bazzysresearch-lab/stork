@@ -42,6 +42,7 @@ const MAINNET_QUOTES: Record<string, QuoteMeta> = {
   "0x5ce53b9b68fb8e9ecab9283a96d97948914733fd6ed8d9a53a276a419497841": { symbol: "ZEC", name: "Zcash (Omni Bridge)", decimals: 8, color: "#F4B728" },
 };
 const SEPOLIA_QUOTES: Record<string, QuoteMeta> = {
+  "0x512feac6339ff7889822cb5aa2a86c848e9d392bb0e3e237c008674feed8343": { symbol: "USDC", name: "USD Coin (testnet)", decimals: 6, color: "#2775CA" },
   "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d": { symbol: "STRK", name: "Starknet", decimals: 18, color: "#EC796B" },
   "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7": { symbol: "ETH", name: "Ether", decimals: 18, color: "#8C9EFF" },
 };
@@ -70,8 +71,8 @@ export const EKUBO_ROUTER =
 export const STORK_ANONYMIZER = process.env.NEXT_PUBLIC_ANONYMIZER_ADDRESS || "";
 
 /** Public address of the site. Used as the default website link for launched coins. */
-export const SITE_URL = "https://stork.solar";
-/** Stork's own X account. */
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "https://stork.solar";
+/** The project's X account. */
 export const X_URL = "https://x.com/Stork_solar";
 
 /**
@@ -93,3 +94,23 @@ export const HIDDEN_TOKENS = new Set(
 /** Earlier launchpad deployments. The site no longer lists their coins, but creators can still claim fees there. */
 export const LEGACY_LAUNCHPADS: string[] =
   NETWORK === "mainnet" ? ["0x1540f750c3820c9ed295f23409a1cd15418c73afc67c246af7cb1249ee24f8b"] : [];
+
+// ---- Solana side: Phantom as a Starknet account (StarkWare AnyStark) --------------------------
+/** USDC on Starknet. Solana buyers bring USDC over Circle's CCTP and trade USDC pairs. */
+export const USDC =
+  NETWORK === "mainnet"
+    ? "0x33068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb"
+    : "0x512feac6339ff7889822cb5aa2a86c848e9d392bb0e3e237c008674feed8343";
+export const STRK = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
+/**
+ * A Phantom account never holds STRK for gas. A gas service pays the network and the account
+ * repays it in this token inside the same transaction. "sponsored" means the site pays instead
+ * (needs a funded key on the server, see /api/paymaster).
+ */
+export const GAS_MODE: "token" | "sponsored" = process.env.NEXT_PUBLIC_GAS_MODE === "sponsored" ? "sponsored" : "token";
+export const GAS_TOKEN = normalizeAddress(process.env.NEXT_PUBLIC_GAS_TOKEN || USDC);
+/** Most gas token one transaction may spend, in the token's smallest unit. */
+export const GAS_TOKEN_MAX = BigInt(process.env.NEXT_PUBLIC_GAS_TOKEN_MAX || (GAS_TOKEN === normalizeAddress(USDC) ? "2000000" : "30000000000000000000"));
+export const SOLANA_EXPLORER_CLUSTER = NETWORK === "mainnet" ? "" : "?cluster=devnet";
+/** Solana RPC for the deposit page. The public one is rate limited; set a dedicated node for real use. */
+export const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || (NETWORK === "mainnet" ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com");

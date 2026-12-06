@@ -31,7 +31,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
     return (
       <div className="card p-10 text-center">
         <p className="text-lg font-bold">Coin not found</p>
-        <p className="mt-1 text-muted">This address was not launched on Stork.</p>
+        <p className="mt-1 text-muted">This address was not launched on Solark.</p>
         <Link className="btn btn-ghost mt-5" href="/">Back to explore</Link>
       </div>
     );

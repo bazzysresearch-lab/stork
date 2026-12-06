@@ -143,9 +143,9 @@ export default function AdminPage() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <h1 className="hero-title text-4xl">Deploy Stork</h1>
+      <h1 className="hero-title text-4xl">Deploy Solark</h1>
       <p className="mt-2 text-muted">
-        Puts the Stork contracts on Starknet {NETWORK === "mainnet" ? "Mainnet" : "Sepolia testnet"} from your own wallet. The wallet you connect becomes the owner and receives the treasury fees. Your wallet asks you to approve four times.
+        Puts the Solark contracts on Starknet {NETWORK === "mainnet" ? "Mainnet" : "Sepolia testnet"} from your own wallet. The wallet you connect becomes the owner and receives the treasury fees. Your wallet asks you to approve four times.
       </p>
 
       {!cfg ? (

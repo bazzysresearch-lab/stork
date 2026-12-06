@@ -4,13 +4,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import Link from "next/link";
 import { WalletAccount, WalletAccountV5, type Account } from "starknet";
 import { provider } from "@/lib/chain";
-import { normalizeAddress } from "@/lib/config";
+import { NETWORK, normalizeAddress } from "@/lib/config";
 import { shortAddress } from "@/lib/format";
+import { connectPhantom, hasPhantom, type PhantomSession } from "@/lib/phantom";
 
 type InjectedWallet = { id: string; name: string; icon?: string | { dark: string; light: string }; note?: string };
 
 /** MetaMask is an Ethereum wallet. It reaches Starknet through MetaMask's own Starknet Snap. */
 const METAMASK_ID = "metamask";
+/** Phantom is a Solana wallet. Its key controls a Starknet account, so no Starknet wallet is needed. */
+const PHANTOM_ID = "phantom-solana";
 type Eip6963Detail = { info: { rdns: string; name: string; icon: string; uuid: string }; provider: unknown };
 
 function findMetaMask(): Promise<Eip6963Detail | null> {
@@ -37,16 +40,20 @@ type WalletState = {
   account: Account | null;
   /** raw injected wallet, for wallet-specific requests such as STRK20 */
   wallet: RawWallet | null;
+  /** "solana" when the account is controlled by a Phantom (Solana) key */
+  kind: "starknet" | "solana" | null;
+  /** the Solana address behind a Phantom connection */
+  solanaAddress: string | null;
   connecting: boolean;
   open: () => void;
   disconnect: () => void;
 };
 
-const Ctx = createContext<WalletState>({ address: null, account: null, wallet: null, connecting: false, open: () => {}, disconnect: () => {} });
+const Ctx = createContext<WalletState>({ address: null, account: null, wallet: null, kind: null, solanaAddress: null, connecting: false, open: () => {}, disconnect: () => {} });
 
 export const useWallet = () => useContext(Ctx);
 
-const STORAGE_KEY = "stork.wallet";
+const STORAGE_KEY = "solark.wallet";
 
 function injectedWallets(): (InjectedWallet & { raw: unknown })[] {
   if (typeof window === "undefined") return [];
@@ -70,6 +77,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [modal, setModal] = useState(false);
   const [wallets, setWallets] = useState<(InjectedWallet & { raw: unknown })[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [solanaAddress, setSolanaAddress] = useState<string | null>(null);
+  const [phantomHere, setPhantomHere] = useState(false);
+  const phantomOff = useRef<(() => void) | null>(null);
+
+  const applyPhantom = useCallback((s: PhantomSession | null) => {
+    phantomOff.current?.();
+    phantomOff.current = null;
+    setWallet(null);
+    setAccount(s ? s.account : null);
+    setAddress(s ? s.address : null);
+    setSolanaAddress(s ? s.solanaAddress : null);
+    if (s) phantomOff.current = s.onChange((next) => applyPhantom(next));
+    else localStorage.removeItem(STORAGE_KEY);
+  }, []);
 
   const connectMetaMask = useCallback(async (silent: boolean) => {
     const mm = await findMetaMask();
@@ -112,9 +133,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setConnecting(true);
     setError(null);
     try {
-      if (id === METAMASK_ID) {
+      if (id === PHANTOM_ID) {
+        applyPhantom(await connectPhantom(silent));
+      } else if (id === METAMASK_ID) {
+        phantomOff.current?.();
+        setSolanaAddress(null);
         await connectMetaMask(silent);
       } else {
+        phantomOff.current?.();
+        setSolanaAddress(null);
         const w = injectedWallets().find((x) => x.id === id);
         if (!w) return;
         const acc = silent
@@ -139,7 +166,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setConnecting(false);
     }
-  }, [connectMetaMask]);
+  }, [connectMetaMask, applyPhantom]);
 
   useEffect(() => {
     const last = localStorage.getItem(STORAGE_KEY);
@@ -152,6 +179,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const open = useCallback(() => {
     setWallets(injectedWallets());
+    setPhantomHere(hasPhantom());
     setError(null);
     setModal(true);
     void findMetaMask().then((mm) => {
@@ -166,12 +194,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const disconnect = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
+    phantomOff.current?.();
+    phantomOff.current = null;
     setWallet(null);
     setAccount(null);
     setAddress(null);
+    setSolanaAddress(null);
   }, []);
 
-  const value = useMemo(() => ({ address, account, wallet, connecting, open, disconnect }), [address, account, wallet, connecting, open, disconnect]);
+  const kind: WalletState["kind"] = !address ? null : solanaAddress ? "solana" : "starknet";
+  const value = useMemo(
+    () => ({ address, account, wallet, kind, solanaAddress, connecting, open, disconnect }),
+    [address, account, wallet, kind, solanaAddress, connecting, open, disconnect],
+  );
 
   return (
     <Ctx.Provider value={value}>
@@ -179,24 +214,39 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       {modal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setModal(false)}>
           <div role="dialog" aria-modal="true" aria-label="Connect wallet" className="card w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-lg font-bold">Connect a wallet</h2>
-            <p className="mt-1 text-sm text-muted">Stork never sees your keys. You approve every transaction in your wallet.</p>
-            <div className="mt-5 flex flex-col gap-2">
-              {wallets.map((w) => (
-                <button key={w.id} className="btn btn-ghost justify-start" disabled={connecting} onClick={() => connect(w.id)}>
-                  {typeof w.icon === "string" && w.icon.startsWith("data:image") ? <img src={w.icon} alt="" width={20} height={20} /> : null}
-                  {w.name}
-                  {w.note && <span className="ml-auto text-xs font-normal text-muted">{w.note}</span>}
+            <h2 className="text-lg font-bold">Connect</h2>
+            <p className="mt-1 text-sm text-muted">Solark never sees your keys. You approve every action in your wallet.</p>
+            <div className="mt-5">
+              {phantomHere ? (
+                <button className="btn btn-primary w-full" disabled={connecting} onClick={() => connect(PHANTOM_ID)}>
+                  <PhantomIcon />
+                  {connecting ? "Check Phantom…" : "Continue with Phantom"}
                 </button>
-              ))}
-              {wallets.length === 0 && (
-                <div className="rounded-2xl border border-line p-4 text-sm text-muted">
-                  No Starknet wallet found in this browser. Install{" "}
-                  <a className="text-coral underline" href="https://www.ready.co/" target="_blank" rel="noreferrer">Ready</a> or{" "}
-                  <a className="text-coral underline" href="https://braavos.app/" target="_blank" rel="noreferrer">Braavos</a>, then reload. MetaMask on a computer also works.
-                </div>
+              ) : (
+                <a className="btn btn-primary w-full" href="https://phantom.com/download" target="_blank" rel="noreferrer">
+                  <PhantomIcon />
+                  Get Phantom
+                </a>
               )}
+              <p className="mt-2 text-xs text-muted">
+                Your Solana wallet is all you need. It controls a Starknet account made for it, and gas is paid from your balance, so you never hold STRK.
+                {NETWORK !== "mainnet" ? " Testnet: no real funds." : ""}
+              </p>
             </div>
+            {wallets.length > 0 && (
+              <>
+                <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Or a Starknet wallet</p>
+                <div className="mt-2 flex flex-col gap-2">
+                  {wallets.map((w) => (
+                    <button key={w.id} className="btn btn-ghost justify-start" disabled={connecting} onClick={() => connect(w.id)}>
+                      {typeof w.icon === "string" && w.icon.startsWith("data:image") ? <img src={w.icon} alt="" width={20} height={20} /> : null}
+                      {w.name}
+                      {w.note && <span className="ml-auto text-xs font-normal text-muted">{w.note}</span>}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {error && <p className="mt-3 text-sm text-down">{error}</p>}
             <button className="btn btn-ghost mt-4 w-full" onClick={() => setModal(false)}>Close</button>
           </div>
@@ -206,8 +256,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+function PhantomIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 3C7 3 3 7 3 12v7.200c0 1 1.200 1.500 1.900.800l1.300-1.300c.400-.400 1-.400 1.400 0l1.200 1.200c.400.400 1 .400 1.400 0l1.100-1.100c.400-.400 1-.400 1.400 0l1.100 1.100c.400.400 1 .400 1.400 0l1.200-1.200c.400-.400 1-.400 1.400 0l1.300 1.300c.700.700 1.900.200 1.900-.800V12c0-5-4-9-9-9Zm-3 7.500a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3Zm6 0a1.500 1.500 0 1 1 0 3 1.500 1.500 0 0 1 0-3Z" />
+    </svg>
+  );
+}
+
 export function WalletButton() {
-  const { address, open, disconnect, connecting } = useWallet();
+  const { address, open, disconnect, connecting, kind, solanaAddress } = useWallet();
   const [menu, setMenu] = useState(false);
   const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -233,13 +291,18 @@ export function WalletButton() {
       <div className="relative" ref={ref}>
         <button className="btn btn-ghost num" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu}>
           <span className="h-2 w-2 rounded-full bg-up" />
-          {shortAddress(address)}
+          {kind === "solana" && solanaAddress ? shortAddress(solanaAddress) : shortAddress(address)}
         </button>
         {menu && (
           <div role="menu" className="card absolute right-0 top-full z-50 mt-2 flex w-48 flex-col p-1.5 text-sm">
             <Link role="menuitem" href="/profile" className="rounded-xl px-3 py-2 font-medium hover:bg-white/5" onClick={() => setMenu(false)}>
               Profile
             </Link>
+            {kind === "solana" && (
+              <Link role="menuitem" href="/deposit" className="rounded-xl px-3 py-2 font-medium hover:bg-white/5" onClick={() => setMenu(false)}>
+                Deposit from Solana
+              </Link>
+            )}
             <button
               role="menuitem"
               className="rounded-xl px-3 py-2 text-left font-medium hover:bg-white/5"
@@ -249,7 +312,7 @@ export function WalletButton() {
                 setTimeout(() => setCopied(false), 1200);
               }}
             >
-              {copied ? "Copied" : "Copy address"}
+              {copied ? "Copied" : kind === "solana" ? "Copy Starknet address" : "Copy address"}
             </button>
             <button
               role="menuitem"
@@ -268,7 +331,7 @@ export function WalletButton() {
   }
   return (
     <button className="btn btn-primary" onClick={open} disabled={connecting}>
-      {connecting ? "Connecting…" : "Connect wallet"}
+      {connecting ? "Connecting…" : "Connect"}
     </button>
   );
 }

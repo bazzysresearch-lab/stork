@@ -4,20 +4,20 @@ import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
-import { StorkMark } from "@/components/Brand";
+import { SolarkMark } from "@/components/Brand";
 import { WalletButton, WalletProvider } from "@/components/Wallet";
 import { NETWORK, PREVIEW_MODE, X_URL } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: "Stork · Launch a token on Starknet",
-  description: "Launch a token on Starknet in one transaction and pair it with any liquid Starknet token. Bonding curve, then locked liquidity on Ekubo.",
+  title: "Solark · Buy Starknet coins from your Solana wallet",
+  description: "Connect Phantom, deposit USDC from Solana and trade coins launched on Starknet. No Starknet wallet and no STRK for gas. Bonding curve, then locked liquidity on Ekubo.",
 };
 
 const NAV = [
   ["Explore", "/"],
   ["Launch", "/launch"],
-  ["Bridge", "/bridge"],
-  ["Quote tokens", "/quote-tokens"],
+  ["Deposit", "/deposit"],
+  ["Pairs", "/quote-tokens"],
   ["Profile", "/profile"],
   ["Docs", "/docs"],
 ] as const;
@@ -35,8 +35,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <header className="sticky top-0 z-40 border-b border-line/70 bg-ink/80 backdrop-blur">
             <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4">
               <Link href="/" className="flex items-center gap-2 text-lg font-extrabold tracking-tight">
-                <StorkMark />
-                STORK
+                <SolarkMark />
+                <span>SOL<span className="grad-text">ARK</span></span>
               </Link>
               <nav className="hidden flex-1 items-center gap-1 md:flex">
                 {NAV.map(([label, href]) => (
@@ -46,8 +46,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 ))}
               </nav>
               <div className="ml-auto flex items-center gap-3">
-                {NETWORK !== "mainnet" && <span className="hidden rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted sm:inline">Sepolia testnet</span>}
-                <a href={X_URL} target="_blank" rel="noreferrer" aria-label="Stork on X" title="Stork on X" className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-muted transition-colors hover:border-white/40 hover:text-white">
+                {NETWORK !== "mainnet" && <span className="hidden rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted sm:inline">Testnet</span>}
+                <a href={X_URL} target="_blank" rel="noreferrer" aria-label="Solark on X" title="Solark on X" className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-muted transition-colors hover:border-white/40 hover:text-white">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
                 </a>
                 <WalletButton />
@@ -64,8 +64,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <main className="mx-auto max-w-6xl px-4 pb-24 pt-8">{children}</main>
           <footer className="border-t border-line/70">
             <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-8 text-sm text-muted sm:flex-row sm:items-center sm:justify-between">
-              <span>Stork. Built on Starknet, liquidity on Ekubo.</span>
-              <span>Contracts are unaudited. Tokens here are highly speculative. Only use what you can afford to lose.</span>
+              <span>Solark. Solana wallets, Starknet coins, liquidity on Ekubo.</span>
+              <span>Contracts and the Phantom wallet link are unaudited. Tokens here are highly speculative. Only use what you can afford to lose.</span>
             </div>
           </footer>
         </WalletProvider>

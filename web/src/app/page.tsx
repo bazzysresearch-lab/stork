@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { TokenCard } from "@/components/TokenCard";
 import { getQuoteTokens, listTokens } from "@/lib/chain";
 import { useAsync } from "@/lib/hooks";
+import { useWallet } from "@/components/Wallet";
 import { progressPct } from "@/lib/metrics";
 
 type Sort = "new" | "hot" | "graduated";
@@ -15,6 +16,7 @@ export default function ExplorePage() {
   const [sort, setSort] = useState<Sort>("hot");
   const [quote, setQuote] = useState<string>("all");
   const [search, setSearch] = useState("");
+  const { address, kind, open } = useWallet();
 
   const shown = useMemo(() => {
     let list = tokens.data ?? [];
@@ -34,25 +36,42 @@ export default function ExplorePage() {
 
   return (
     <div>
-      <section className="relative overflow-hidden rounded-[28px] border border-line px-6 py-14 sm:px-12 sm:py-20" style={{ background: "radial-gradient(700px 380px at 80% 20%, rgba(236,121,107,0.35), transparent 60%), radial-gradient(600px 420px at 15% 90%, rgba(140,123,255,0.28), transparent 60%), #0c0c2a" }}>
-        <p className="mb-4 inline-flex rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white/80">Fair launches on Starknet</p>
+      <section className="relative overflow-hidden rounded-[28px] border border-line px-6 py-14 sm:px-12 sm:py-20" style={{ background: "radial-gradient(700px 380px at 85% 15%, rgba(20,241,149,0.2), transparent 60%), radial-gradient(640px 440px at 10% 95%, rgba(153,69,255,0.36), transparent 60%), #0a0a18" }}>
+        <p className="mb-4 inline-flex rounded-full border border-white/20 px-3 py-1 text-xs font-semibold text-white/80">Starknet coins, Solana wallets</p>
         <h1 className="hero-title max-w-3xl text-4xl sm:text-6xl">
-          Launch a token.
+          Buy Starknet coins
           <br />
-          Pair it with <span className="text-coral">any liquid token</span> on Starknet.
+          <span className="grad-text">straight from Phantom.</span>
         </h1>
         <p className="mt-5 max-w-xl text-base text-white/75 sm:text-lg">
-          One transaction, about a dollar. Every coin starts on a bonding curve, then its liquidity moves to Ekubo and is locked for good.
+          No Starknet wallet. No STRK for gas. Deposit USDC from Solana, trade on a bonding curve, cash out to Solana when you are done.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
-          <Link href="/launch" className="btn btn-primary">Launch a coin</Link>
-          <Link href="/bridge" className="btn btn-ghost">Bridge to Starknet</Link>
+          {address ? (
+            <Link href={kind === "solana" ? "/deposit" : "/bridge"} className="btn btn-primary">{kind === "solana" ? "Deposit from Solana" : "Bridge to Starknet"}</Link>
+          ) : (
+            <button className="btn btn-primary" onClick={open}>Connect Phantom</button>
+          )}
+          <Link href="/launch" className="btn btn-ghost">Launch a coin</Link>
         </div>
-        <dl className="mt-10 flex flex-wrap gap-x-10 gap-y-4">
+        <ol className="mt-10 grid max-w-3xl gap-3 sm:grid-cols-3">
+          {[
+            ["1", "Connect Phantom", "Your Solana key controls a Starknet account made for it."],
+            ["2", "Deposit USDC", "From Solana in about a minute, over Circle's own bridge."],
+            ["3", "Trade and cash out", "Fees come out of your USDC. Send it back to Solana any time."],
+          ].map(([n, t, d]) => (
+            <li key={n} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <p className="num text-xs font-bold text-coral">{n}</p>
+              <p className="mt-1 font-semibold">{t}</p>
+              <p className="mt-1 text-sm text-white/60">{d}</p>
+            </li>
+          ))}
+        </ol>
+        <dl className="mt-8 flex flex-wrap gap-x-10 gap-y-4">
           {[
             ["Coins launched", String(total)],
             ["Graduated to Ekubo", String(graduated)],
-            ["Quote tokens", String(quotes.data?.length ?? 0)],
+            ["Pairs", String(quotes.data?.length ?? 0)],
             ["Trading fee", "1%"],
           ].map(([k, v]) => (
             <div key={k}>

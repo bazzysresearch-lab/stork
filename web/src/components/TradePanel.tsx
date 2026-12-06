@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWallet } from "./Wallet";
 import { balanceOf, getPoolKey, getPoolPriceX128, provider, type PoolKey } from "@/lib/chain";
-import { CURVE_SUPPLY, EKUBO_APP, PREVIEW_MODE } from "@/lib/config";
+import Link from "next/link";
+import { CURVE_SUPPLY, EKUBO_APP, PREVIEW_MODE, USDC } from "@/lib/config";
 import { feeOf, quoteOutForTokensIn, tokensOutForQuoteIn } from "@/lib/curve";
 import { formatUnits, parseUnits } from "@/lib/format";
 import { protectedAvailable, protectedBalances, protectedCurveTrade, protectedEkuboSwap, shield, strk20Error, unshield } from "@/lib/strk20";
@@ -15,8 +16,9 @@ type Balances = { quote: bigint; token: bigint };
 const ZERO: Balances = { quote: 0n, token: 0n };
 
 export function TradePanel({ token, config, onDone }: { token: TokenInfo; config: LaunchpadConfig; onDone: () => void }) {
-  const { account, address, wallet, open } = useWallet();
-  const canProtect = protectedAvailable(token);
+  const { account, address, wallet, kind, open } = useWallet();
+  // protected (STRK20) trading needs a Starknet wallet that holds a viewing key; a Phantom account has none
+  const canProtect = protectedAvailable(token) && kind !== "solana";
   const [isProtected, setProtected] = useState(false);
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("");
@@ -243,6 +245,15 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </p>
       )}
       {quote.capped && <p className="mt-3 text-sm text-coral-soft">{protectedOn ? "This buy is larger than what is left on the curve. Lower the amount, or turn Protected off for the final buy." : "This buy completes the curve. You only pay for the tokens that are left."}</p>}
+      {kind === "solana" && side === "buy" && !graduated && insufficient && (
+        <p className="mt-3 rounded-2xl border border-line p-3 text-sm text-muted">
+          {BigInt(token.quote) === BigInt(USDC) ? (
+            <>Top up with USDC from your Solana wallet. <Link className="font-semibold text-coral hover:underline" href="/deposit">Deposit from Solana</Link></>
+          ) : (
+            <>This coin trades against {token.quoteMeta.symbol}, and deposits from Solana arrive as USDC. Coins paired with USDC can be bought directly.</>
+          )}
+        </p>
+      )}
       {error && <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
       {notice && <p className="mt-3 rounded-2xl border border-up/40 bg-up/10 p-3 text-sm text-up">{notice}</p>}
 
@@ -252,7 +263,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </button>
       ) : (
         <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || paused || (protectedOn && quote.capped) || (graduated && !pool && !PREVIEW_MODE) || (!!address && (quote.raw <= 0n || insufficient || overLimit))} onClick={address ? submit : open}>
-          {PREVIEW_MODE ? "Trading opens when the contract is live" : paused ? "Buying is paused" : busy ? "Confirm in your wallet…" : !address ? "Connect wallet" : overLimit ? "Over the launch buy limit" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
+          {PREVIEW_MODE ? "Trading opens when the contract is live" : paused ? "Buying is paused" : busy ? (kind === "solana" ? "Approve in Phantom…" : "Confirm in your wallet…") : !address ? "Connect to trade" : overLimit ? "Over the launch buy limit" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
         </button>
       )}
 
