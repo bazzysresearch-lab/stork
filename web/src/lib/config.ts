@@ -61,3 +61,6 @@ export const EKUBO_ROUTER =
     : "0x0045f933adf0607292468ad1c1dedaa74d5ad166392590e72676a34d01d7b763";
 /** Stork's own helper for protected trades on the bonding curve. */
 export const STORK_ANONYMIZER = process.env.NEXT_PUBLIC_ANONYMIZER_ADDRESS || "";
+
+/** Public address of the site. Used as the default website link for launched coins. */
+export const SITE_URL = "https://stork.solar";
