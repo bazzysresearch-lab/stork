@@ -1,3 +1,4 @@
+use ekubo::types::i129::i129;
 use ekubo::types::keys::PoolKey;
 use starknet::{ClassHash, ContractAddress};
 
@@ -10,8 +11,8 @@ pub const STATE_GRADUATED: u8 = 3;
 #[derive(Copy, Drop, Serde, PartialEq, Debug, starknet::Store)]
 pub struct QuoteConfig {
     pub enabled: bool,
-    /// Virtual quote reserve at launch. Sets the starting price:
-    /// start market cap ~= 0.932 * virtual_quote_reserve.
+    /// Sets the starting price of a launch: price = virtual_quote_reserve / 1,073M tokens,
+    /// so the starting market cap is about 0.932 * virtual_quote_reserve.
     pub virtual_quote_reserve: u256,
 }
 
@@ -63,10 +64,10 @@ pub struct LaunchpadConfig {
 #[starknet::interface]
 pub trait IStorkLaunchpad<TState> {
     // ---- users ----
-    /// Deploy a token and open its bonding curve against `quote`.
-    /// If `initial_buy_quote` > 0 the creator buys first (approve quote + creation fee first).
-    /// `launch_tax_bps` / `launch_tax_secs` set an optional launch tax (see `Curve`).
-    /// `buy_limit` = true caps each buy during the launch window (anti-snipe); false opts out.
+    /// Deploy a token and put its whole supply into a locked, one-sided Ekubo pool against
+    /// `quote`, starting at the configured price. There is no bonding curve: the coin trades on
+    /// Ekubo from the launch transaction on. If `initial_buy_quote` > 0 the creator buys first,
+    /// inside the same transaction (approve quote + creation fee first).
     fn create_token(
         ref self: TState,
         name: ByteArray,
@@ -75,16 +76,7 @@ pub trait IStorkLaunchpad<TState> {
         quote: ContractAddress,
         initial_buy_quote: u256,
         min_tokens_out: u256,
-        buy_limit: bool,
-        launch_tax_bps: u16,
-        launch_tax_secs: u64,
     ) -> ContractAddress;
-    /// Buy with `quote_in` (gross, fee included). Any unneeded quote is not taken.
-    fn buy(ref self: TState, token: ContractAddress, quote_in: u256, min_tokens_out: u256) -> u256;
-    /// Sell `tokens_in` back to the curve.
-    fn sell(ref self: TState, token: ContractAddress, tokens_in: u256, min_quote_out: u256) -> u256;
-    /// Move a completed curve to a locked full-range Ekubo position. Anyone can call.
-    fn graduate(ref self: TState, token: ContractAddress);
     /// Collect trading fees from the locked Ekubo position and split them. Anyone can call.
     fn collect_pool_fees(ref self: TState, token: ContractAddress) -> (u256, u256);
     fn claim_creator_fees(ref self: TState, fee_token: ContractAddress) -> u256;
@@ -92,10 +84,13 @@ pub trait IStorkLaunchpad<TState> {
     fn transfer_creator(ref self: TState, token: ContractAddress, new_creator: ContractAddress);
 
     // ---- views ----
+    /// Launch record. Kept in the shape of the earlier bonding-curve version so readers keep
+    /// working: `state` is STATE_GRADUATED from launch, the reserve fields hold the starting
+    /// price (quote_reserve / token_reserve) and the curve-only fields are zero.
     fn get_curve(self: @TState, token: ContractAddress) -> Curve;
     fn get_pool_key(self: @TState, token: ContractAddress) -> PoolKey;
-    fn quote_buy(self: @TState, token: ContractAddress, quote_in: u256) -> (u256, u256, u256);
-    fn quote_sell(self: @TState, token: ContractAddress, tokens_in: u256) -> (u256, u256);
+    /// Bounds of the locked position (lower, upper ticks).
+    fn get_pool_bounds(self: @TState, token: ContractAddress) -> (i129, i129);
     fn get_quote_config(self: @TState, quote: ContractAddress) -> QuoteConfig;
     fn get_quote_tokens(self: @TState) -> Array<ContractAddress>;
     fn get_launch_count(self: @TState) -> u64;
@@ -105,24 +100,20 @@ pub trait IStorkLaunchpad<TState> {
     ) -> u256;
     fn get_treasury_fees(self: @TState, fee_token: ContractAddress) -> u256;
     fn get_config(self: @TState) -> LaunchpadConfig;
-    /// True for contracts (e.g. the STRK20 privacy pool) that may hold and move a token before
-    /// it graduates. Read by every StorkToken transfer before graduation.
+    /// Kept for StorkToken, which asks before its (now unused) pre-graduation check. Always false.
     fn is_transfer_allowed(self: @TState, account: ContractAddress) -> bool;
 
-    // ---- admin (owner = multisig). The owner can never move user or curve funds. ----
+    // ---- admin (owner). The owner can never move user funds or pool liquidity. ----
     fn set_quote_config(
         ref self: TState, quote: ContractAddress, enabled: bool, virtual_quote_reserve: u256,
     );
     fn set_treasury(ref self: TState, treasury: ContractAddress);
     fn set_creation_fee(ref self: TState, fee_token: ContractAddress, amount: u256);
-    fn set_trade_fee(ref self: TState, trade_fee_bps: u256, creator_share_bps: u256);
-    fn set_anti_snipe(
-        ref self: TState, window_secs: u64, max_buy_bps: u256, creator_max_initial_buy_bps: u256,
-    );
+    /// Share of collected pool fees that goes to the coin's creator (the rest: treasury).
+    fn set_creator_share(ref self: TState, creator_share_bps: u256);
+    /// Largest share of the supply the creator may buy inside the launch transaction.
+    fn set_creator_max_initial_buy(ref self: TState, creator_max_initial_buy_bps: u256);
     fn set_pool_params(ref self: TState, pool_fee: u128, tick_spacing: u128);
     fn set_token_class_hash(ref self: TState, class_hash: ClassHash);
-    fn set_paused(ref self: TState, launches_paused: bool, buys_paused: bool);
-    /// Lets a contract hold pre-graduation tokens. Meant for the STRK20 privacy pool only.
-    /// Never allow an AMM here: that would let pools exist before graduation.
-    fn set_transfer_allowed(ref self: TState, account: ContractAddress, allowed: bool);
+    fn set_paused(ref self: TState, launches_paused: bool);
 }

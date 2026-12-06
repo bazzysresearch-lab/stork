@@ -1,7 +1,7 @@
 use core::num::traits::{Sqrt, Zero};
 use ekubo::interfaces::core::{ICoreDispatcher, ICoreDispatcherTrait};
 use ekubo::math::ticks::{max_sqrt_ratio, min_sqrt_ratio};
-use ekubo::types::i129::i129;
+use ekubo::types::keys::PoolKey;
 use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
 use snforge_std::{
     CheatSpan, ContractClassTrait, DeclareResultTrait, cheat_caller_address, declare,
@@ -10,8 +10,7 @@ use snforge_std::{
 use starknet::{ClassHash, ContractAddress};
 use stork::curve;
 use stork::interfaces::{
-    IStorkLaunchpadDispatcher, IStorkLaunchpadDispatcherTrait, STATE_COMPLETE, STATE_GRADUATED,
-    STATE_TRADING,
+    IStorkLaunchpadDispatcher, IStorkLaunchpadDispatcherTrait, STATE_GRADUATED,
 };
 use stork::mocks::{
     IMockERC20Dispatcher, IMockERC20DispatcherTrait, ITestSwapperDispatcher,
@@ -114,42 +113,44 @@ fn setup() -> Setup {
     }
 }
 
+fn launch_with(s: Setup, quote: ContractAddress, initial_buy: u256, min_out: u256) -> ContractAddress {
+    // only the outer call comes from the creator; Ekubo's callback must keep its caller
+    cheat_caller_address(s.launchpad.contract_address, CREATOR(), CheatSpan::TargetCalls(1));
+    s.launchpad.create_token("Stork Test", "STT", "ipfs://meta", quote, initial_buy, min_out)
+}
+
 fn launch(s: Setup, initial_buy: u256) -> ContractAddress {
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s
-        .launchpad
-        .create_token("Stork Test", "STT", "ipfs://meta", s.quote, initial_buy, 0, true, 0, 0);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    token
+    launch_with(s, s.quote, initial_buy, 0)
 }
 
-fn buy_as(s: Setup, who: ContractAddress, token: ContractAddress, quote_in: u256) -> u256 {
-    start_cheat_caller_address(s.launchpad.contract_address, who);
-    let out = s.launchpad.buy(token, quote_in, 0);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    out
+fn swapper(s: Setup) -> ITestSwapperDispatcher {
+    let class = declare("TestSwapper").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![s.core.contract_address.into()]).unwrap();
+    ITestSwapperDispatcher { contract_address: address }
 }
 
-fn sell_as(s: Setup, who: ContractAddress, token: ContractAddress, tokens_in: u256) -> u256 {
-    approve(token, who, s.launchpad.contract_address, tokens_in);
-    start_cheat_caller_address(s.launchpad.contract_address, who);
-    let out = s.launchpad.sell(token, tokens_in, 0);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    out
+/// Swap `amount` of `token_in` on the coin's pool as `who`, with no price limit.
+fn swap_as(
+    sw: ITestSwapperDispatcher,
+    who: ContractAddress,
+    pool_key: PoolKey,
+    token_in: ContractAddress,
+    amount: u128,
+) {
+    let is_token1 = pool_key.token1 == token_in;
+    approve(token_in, who, sw.contract_address, amount.into());
+    let limit = if is_token1 {
+        max_sqrt_ratio() - 1
+    } else {
+        min_sqrt_ratio()
+    };
+    // only the outer call comes from `who`; Ekubo's callback into the swapper must keep its caller
+    cheat_caller_address(sw.contract_address, who, CheatSpan::TargetCalls(1));
+    sw.swap(pool_key, amount, is_token1, limit);
 }
 
-fn after_snipe_window() {
-    start_cheat_block_timestamp_global(1_000_000 + 901);
-}
-
-/// Buys in 2%-sized chunks until the curve completes.
-fn fill_curve(s: Setup, token: ContractAddress) {
-    after_snipe_window();
-    let mut guard: u32 = 0;
-    while s.launchpad.get_curve(token).state == STATE_TRADING && guard < 100 {
-        buy_as(s, ALICE(), token, 50_000 * E18);
-        guard += 1;
-    }
+fn supply(token: ContractAddress) -> u256 {
+    IERC20Dispatcher { contract_address: token }.total_supply()
 }
 
 // ------------------------------------------------------------------------------------------
@@ -157,23 +158,59 @@ fn fill_curve(s: Setup, token: ContractAddress) {
 // ------------------------------------------------------------------------------------------
 
 #[test]
-fn test_create_token() {
+fn test_create_token_goes_straight_to_ekubo() {
     let s = setup();
     let treasury_before = balance(s.fee_token, TREASURY());
     let token = launch(s, 0);
-
     let c = s.launchpad.get_curve(token);
-    assert(c.state == STATE_TRADING, 'state');
+    assert(c.state == STATE_GRADUATED, 'live on ekubo');
     assert(c.creator == CREATOR(), 'creator');
     assert(c.quote == s.quote, 'quote');
-    assert(c.quote_reserve == VIRTUAL_QUOTE, 'vq');
-    assert(c.token_reserve == curve::VIRTUAL_TOKEN_RESERVE, 'vt');
-    assert(balance(token, s.launchpad.contract_address) == curve::TOTAL_SUPPLY, 'supply held');
+    assert(!c.buy_limit && c.launch_tax_bps == 0 && c.launch_tax_secs == 0, 'no curve extras');
     assert(balance(s.fee_token, TREASURY()) - treasury_before == CREATION_FEE, 'creation fee');
+    assert(IStorkTokenDispatcher { contract_address: token }.is_graduated(), 'transferable');
+
+    let pool_key = s.launchpad.get_pool_key(token);
+    // nothing stays with the launchpad or the creator; all but rounding dust is in the pool
+    assert(balance(token, s.launchpad.contract_address) == 0, 'launchpad holds none');
+    assert(balance(token, CREATOR()) == 0, 'creator holds none');
+    let in_pool = balance(token, s.core.contract_address);
+    assert(in_pool == supply(token), 'whole supply in pool');
+    assert(curve::TOTAL_SUPPLY - in_pool < E18, 'dust only');
+    assert(balance(s.quote, s.core.contract_address) == 0, 'no quote in pool');
     assert(s.launchpad.get_launch_count() == 1, 'count');
-    assert(s.launchpad.get_launch(0) == token, 'launch list');
-    let erc = IERC20Dispatcher { contract_address: token };
-    assert(erc.total_supply() == curve::TOTAL_SUPPLY, 'total supply');
+    assert(s.launchpad.get_launch(0) == token, 'listed');
+
+    // the position starts exactly at the pool price
+    let (lower, upper) = s.launchpad.get_pool_bounds(token);
+    let price = s.core.get_pool_price(pool_key);
+    if pool_key.token0 == token {
+        assert(price.tick == lower, 'starts at lower bound');
+    } else {
+        assert(price.tick == upper, 'starts at upper bound');
+    }
+}
+
+#[test]
+fn test_start_price_matches_config() {
+    let s = setup();
+    let token = launch(s, 0);
+    let pool_key = s.launchpad.get_pool_key(token);
+    let sr = s.core.get_pool_price(pool_key).sqrt_ratio;
+    let two128: u256 = 0x100000000000000000000000000000000;
+    let expected = if pool_key.token0 == token {
+        VIRTUAL_QUOTE * two128 / curve::VIRTUAL_TOKEN_RESERVE
+    } else {
+        curve::VIRTUAL_TOKEN_RESERVE * two128 / VIRTUAL_QUOTE
+    };
+    let expected_sr: u256 = expected.sqrt().into() * 0x10000000000000000;
+    let diff = if sr > expected_sr {
+        sr - expected_sr
+    } else {
+        expected_sr - sr
+    };
+    // the price is snapped to a ~2% tick: sqrt price within 1.1%
+    assert(diff * 1000 <= expected_sr * 11, 'start price off');
 }
 
 #[test]
@@ -181,8 +218,7 @@ fn test_create_token() {
 fn test_create_rejects_unlisted_quote() {
     let s = setup();
     let other = deploy_mock("Other", "OTH");
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    s.launchpad.create_token("X", "X", "", other, 0, 0, true, 0, 0);
+    launch_with(s, other, 0, 0);
 }
 
 #[test]
@@ -190,7 +226,7 @@ fn test_create_rejects_unlisted_quote() {
 fn test_create_when_paused() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, OWNER());
-    s.launchpad.set_paused(true, false);
+    s.launchpad.set_paused(true);
     stop_cheat_caller_address(s.launchpad.contract_address);
     launch(s, 0);
 }
@@ -198,313 +234,122 @@ fn test_create_when_paused() {
 #[test]
 fn test_creator_initial_buy() {
     let s = setup();
+    let quote_before = balance(s.quote, CREATOR());
     let token = launch(s, 1_000 * E18);
-    assert(balance(token, CREATOR()) > 0, 'creator got tokens');
+    let got = balance(token, CREATOR());
+    assert(got > 0, 'creator bought');
+    assert(quote_before - balance(s.quote, CREATOR()) == 1_000 * E18, 'paid exactly');
+    assert(balance(s.quote, s.launchpad.contract_address) == 0, 'launchpad keeps no quote');
+    assert(balance(token, s.launchpad.contract_address) == 0, 'launchpad keeps no token');
+    // ~1.1% of the start market cap (83.9K) buys ~1.1% of supply, minus the 1% pool fee
+    assert(got > 11_000_000 * E18 && got < 12_500_000 * E18, 'buy size');
+    assert(supply(token) == balance(token, s.core.contract_address) + got, 'supply accounted');
 }
 
 #[test]
 #[should_panic(expected: 'STORK: creator buy too large')]
 fn test_creator_initial_buy_cap() {
     let s = setup();
+    // far more than 5% of supply
     launch(s, 20_000 * E18);
-}
-
-// ------------------------------------------------------------------------------------------
-// trading on the curve
-// ------------------------------------------------------------------------------------------
-
-#[test]
-fn test_buy_and_sell_roundtrip() {
-    let s = setup();
-    let token = launch(s, 0);
-    let start = balance(s.quote, ALICE());
-    let got = buy_as(s, ALICE(), token, 1_000 * E18);
-    assert(got > 0, 'bought');
-    assert(balance(token, ALICE()) == got, 'token balance');
-    let back = sell_as(s, ALICE(), token, got);
-    let end = balance(s.quote, ALICE());
-    assert(end < start, 'cannot profit');
-    // lost about 2% (1% each way)
-    let lost = start - end;
-    assert(lost <= 21 * E18, 'lost too much');
-    assert(back > 0, 'sold');
-    let c = s.launchpad.get_curve(token);
-    assert(c.tokens_sold == 0, 'sold back');
-}
-
-#[test]
-fn test_fee_split() {
-    let s = setup();
-    let token = launch(s, 0);
-    buy_as(s, ALICE(), token, 1_000 * E18);
-    let creator_fees = s.launchpad.get_creator_fees(CREATOR(), s.quote);
-    let treasury_fees = s.launchpad.get_treasury_fees(s.quote);
-    assert(creator_fees == 5 * E18, 'creator 0.5%');
-    assert(treasury_fees == 5 * E18, 'treasury 0.5%');
-
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let claimed = s.launchpad.claim_creator_fees(s.quote);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    assert(claimed == 5 * E18, 'claimed');
-    assert(s.launchpad.get_creator_fees(CREATOR(), s.quote) == 0, 'reset');
-
-    let before = balance(s.quote, TREASURY());
-    s.launchpad.withdraw_treasury_fees(s.quote);
-    assert(balance(s.quote, TREASURY()) - before == 5 * E18, 'treasury paid');
 }
 
 #[test]
 #[should_panic(expected: 'STORK: slippage')]
-fn test_buy_slippage() {
+fn test_creator_initial_buy_slippage() {
     let s = setup();
-    let token = launch(s, 0);
-    start_cheat_caller_address(s.launchpad.contract_address, ALICE());
-    s.launchpad.buy(token, 1_000 * E18, curve::TOTAL_SUPPLY);
+    launch_with(s, s.quote, 1_000 * E18, 900_000_000 * E18);
 }
 
 #[test]
-#[should_panic(expected: 'STORK: buy too large (launch)')]
-fn test_snipe_cap_in_window() {
+fn test_many_launches_both_token_orders() {
     let s = setup();
-    let token = launch(s, 0);
-    buy_as(s, ALICE(), token, 20_000 * E18);
-}
-
-#[test]
-fn test_no_snipe_cap_when_creator_opts_out() {
-    let s = setup();
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s.launchpad.create_token("Open", "OPEN", "", s.quote, 0, 0, false, 0, 0);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    assert(!s.launchpad.get_curve(token).buy_limit, 'limit off');
-    let got = buy_as(s, ALICE(), token, 20_000 * E18);
-    assert(got > curve::TOTAL_SUPPLY * 2 / 100, 'big buy ok in window');
-}
-
-#[test]
-#[should_panic(expected: 'STORK: creator buy too large')]
-fn test_creator_cap_stays_when_opted_out() {
-    let s = setup();
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    s.launchpad.create_token("Open", "OPEN", "", s.quote, 20_000 * E18, 0, false, 0, 0);
-}
-
-fn launch_taxed(s: Setup, initial_buy: u256) -> ContractAddress {
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s
-        .launchpad
-        .create_token("Taxed", "TAX", "", s.quote, initial_buy, 0, true, 9900, 10);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    token
-}
-
-#[test]
-fn test_launch_tax_in_window_then_normal() {
-    let s = setup();
-    let token = launch_taxed(s, 0);
-    let c = s.launchpad.get_curve(token);
-    assert(c.launch_tax_bps == 9900 && c.launch_tax_secs == 10, 'stored');
-    // inside the window: 99% of the buy is taken as tax
-    let (out_taxed, fee_taxed, gross) = s.launchpad.quote_buy(token, 100 * E18);
-    assert(fee_taxed == 99 * E18 && gross == 100 * E18, 'quote shows the tax');
-    let fees_before = s.launchpad.get_creator_fees(CREATOR(), s.quote)
-        + s.launchpad.get_treasury_fees(s.quote);
-    let got = buy_as(s, ALICE(), token, 100 * E18);
-    assert(got == out_taxed, 'buy matches quote');
-    let fees_after = s.launchpad.get_creator_fees(CREATOR(), s.quote)
-        + s.launchpad.get_treasury_fees(s.quote);
-    assert(fees_after - fees_before == 99 * E18, 'tax goes to fees');
-    // after the window: normal 1% fee, so far more tokens for the same spend
-    start_cheat_block_timestamp_global(1_000_000 + 10);
-    let (_, fee_normal, _) = s.launchpad.quote_buy(token, 100 * E18);
-    assert(fee_normal == 1 * E18, 'normal fee after window');
-    let got_later = buy_as(s, BOB(), token, 100 * E18);
-    assert(got_later > got * 50, 'untaxed buy');
-}
-
-#[test]
-fn test_launch_tax_exempts_creator_initial_buy() {
-    let s = setup();
-    let token = launch_taxed(s, 100 * E18);
-    let plain = launch(s, 100 * E18);
-    assert(balance(token, CREATOR()) == balance(plain, CREATOR()), 'creator not taxed');
-}
-
-#[test]
-#[should_panic(expected: 'STORK: bad parameter')]
-fn test_launch_tax_is_capped() {
-    let s = setup();
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    s.launchpad.create_token("X", "X", "", s.quote, 0, 0, true, 9901, 10);
-}
-
-#[test]
-fn test_snipe_cap_lifts_after_window() {
-    let s = setup();
-    let token = launch(s, 0);
-    after_snipe_window();
-    let got = buy_as(s, ALICE(), token, 20_000 * E18);
-    assert(got > curve::TOTAL_SUPPLY * 2 / 100, 'big buy ok');
-}
-
-#[test]
-#[should_panic(expected: 'STORK: trade on curve only')]
-fn test_no_wallet_transfers_before_graduation() {
-    let s = setup();
-    let token = launch(s, 0);
-    let got = buy_as(s, ALICE(), token, 1_000 * E18);
-    start_cheat_caller_address(token, ALICE());
-    IERC20Dispatcher { contract_address: token }.transfer(BOB(), got);
-}
-
-#[test]
-fn test_quote_views_match_trades() {
-    let s = setup();
-    let token = launch(s, 0);
-    let (expected, fee, gross) = s.launchpad.quote_buy(token, 1_000 * E18);
-    assert(gross == 1_000 * E18, 'gross');
-    assert(fee == 10 * E18, 'fee');
-    let got = buy_as(s, ALICE(), token, 1_000 * E18);
-    assert(got == expected, 'quote_buy');
-    let (expected_out, _) = s.launchpad.quote_sell(token, got / 2);
-    let out = sell_as(s, ALICE(), token, got / 2);
-    assert(out == expected_out, 'quote_sell');
+    let mut seen0 = false;
+    let mut seen1 = false;
+    let mut i: u32 = 0;
+    while i < 8 {
+        let token = launch(s, 500 * E18);
+        let pool_key = s.launchpad.get_pool_key(token);
+        if pool_key.token0 == token {
+            seen0 = true;
+        } else {
+            seen1 = true;
+        }
+        assert(s.core.get_pool_liquidity(pool_key) > 0, 'liquidity');
+        assert(balance(token, CREATOR()) > 5_000_000 * E18, 'creator bought');
+        assert(balance(token, s.launchpad.contract_address) == 0, 'no leftovers');
+        i += 1;
+    }
+    assert(balance(s.quote, s.launchpad.contract_address) == 0, 'no quote kept');
+    assert(seen0 && seen1, 'both orders covered');
 }
 
 // ------------------------------------------------------------------------------------------
-// graduation
+// trading on Ekubo and fees
 // ------------------------------------------------------------------------------------------
 
 #[test]
-fn test_full_curve_graduates_to_ekubo() {
+fn test_buy_sell_on_ekubo_and_collect_fees() {
     let s = setup();
     let token = launch(s, 0);
-    fill_curve(s, token);
-    let c = s.launchpad.get_curve(token);
-    assert(c.state == STATE_COMPLETE, 'complete');
-    assert(c.tokens_sold == curve::CURVE_SUPPLY, 'all sold');
-    // ~2.83x the virtual reserve raised
-    assert(c.real_quote > VIRTUAL_QUOTE * 28 / 10, 'raised low');
-    assert(c.real_quote < VIRTUAL_QUOTE * 29 / 10, 'raised high');
-
-    s.launchpad.graduate(token);
-    let c = s.launchpad.get_curve(token);
-    assert(c.state == STATE_GRADUATED, 'graduated');
-    assert(IStorkTokenDispatcher { contract_address: token }.is_graduated(), 'token graduated');
-
     let pool_key = s.launchpad.get_pool_key(token);
-    let liquidity = s.core.get_pool_liquidity(pool_key);
-    assert(liquidity > 0, 'pool has liquidity');
+    let sw = swapper(s);
 
-    // launchpad keeps no curve quote beyond fees, and no tokens
-    let held_quote = balance(s.quote, s.launchpad.contract_address);
-    let fees = s.launchpad.get_treasury_fees(s.quote)
-        + s.launchpad.get_creator_fees(CREATOR(), s.quote);
-    assert(held_quote == fees, 'only fees left');
-    assert(balance(token, s.launchpad.contract_address) == 0, 'no tokens left');
+    // Bob buys with 1,000 quote
+    let quote_before = balance(s.quote, BOB());
+    swap_as(sw, BOB(), pool_key, s.quote, 1_000_000_000_000_000_000_000);
+    let got = balance(token, BOB());
+    assert(got > 11_000_000 * E18 && got < 12_500_000 * E18, 'bob bought on ekubo');
+    assert(quote_before - balance(s.quote, BOB()) == 1_000 * E18, 'bob paid');
 
-    // supply only shrank (burned reserve), never grew
-    let supply = IERC20Dispatcher { contract_address: token }.total_supply();
-    assert(supply <= curve::TOTAL_SUPPLY, 'supply');
-
-    // tokens now move freely between wallets
-    start_cheat_caller_address(token, ALICE());
-    IERC20Dispatcher { contract_address: token }.transfer(BOB(), E18);
+    // tokens move freely between wallets
+    start_cheat_caller_address(token, BOB());
+    IERC20Dispatcher { contract_address: token }.transfer(ALICE(), got / 2);
     stop_cheat_caller_address(token);
-    assert(balance(token, BOB()) == E18, 'transfer works');
-}
+    assert(balance(token, ALICE()) == got / 2, 'transferable');
 
-#[test]
-fn test_pool_price_matches_final_curve_price() {
-    let s = setup();
-    let token = launch(s, 0);
-    fill_curve(s, token);
-    let c = s.launchpad.get_curve(token);
-    s.launchpad.graduate(token);
-    let pool_key = s.launchpad.get_pool_key(token);
-    let price = s.core.get_pool_price(pool_key);
-    // price token1/token0 as x128: sqrt_ratio^2 / 2^128
-    let sr = price.sqrt_ratio;
-    let sr_hi = sr / 0x10000000000000000; // drop 64 bits -> 64.64
-    let price_x128 = sr_hi * sr_hi; // 2^128 scaled
-    let curve_price_x128 = if pool_key.token0 == token {
-        c.quote_reserve * 0x100000000000000000000000000000000 / c.token_reserve
-    } else {
-        c.token_reserve * 0x100000000000000000000000000000000 / c.quote_reserve
-    };
-    let diff = if price_x128 > curve_price_x128 {
-        price_x128 - curve_price_x128
-    } else {
-        curve_price_x128 - price_x128
-    };
-    // within 0.1%
-    assert(diff * 1000 <= curve_price_x128, 'pool price off');
-}
+    // Bob sells the rest back: he gets less than half his quote back (fees both ways)
+    let before_sell = balance(s.quote, BOB());
+    swap_as(sw, BOB(), pool_key, token, (got - got / 2).try_into().unwrap());
+    let back = balance(s.quote, BOB()) - before_sell;
+    assert(back > 480 * E18 && back < 500 * E18, 'sell proceeds');
 
-#[test]
-#[should_panic(expected: 'STORK: curve not trading')]
-fn test_no_curve_trading_after_complete() {
-    let s = setup();
-    let token = launch(s, 0);
-    fill_curve(s, token);
-    buy_as(s, BOB(), token, E18);
-}
-
-#[test]
-#[should_panic(expected: 'STORK: curve not complete')]
-fn test_cannot_graduate_early() {
-    let s = setup();
-    let token = launch(s, 0);
-    s.launchpad.graduate(token);
-}
-
-#[test]
-fn test_graduate_when_attacker_preinitialized_pool() {
-    let s = setup();
-    let token = launch(s, 0);
-    // attacker initializes the Ekubo pool at an absurd price before graduation
-    let pool_key = s.launchpad.get_pool_key(token);
-    s.core.initialize_pool(pool_key, i129 { mag: 5_000_000, sign: false });
-    fill_curve(s, token);
-    s.launchpad.graduate(token);
-    assert(s.launchpad.get_curve(token).state == STATE_GRADUATED, 'graduated');
-    assert(s.core.get_pool_liquidity(pool_key) > 0, 'liquidity');
-}
-
-#[test]
-fn test_collect_pool_fees_after_graduation() {
-    let s = setup();
-    let token = launch(s, 0);
-    fill_curve(s, token);
-    s.launchpad.graduate(token);
-    let pool_key = s.launchpad.get_pool_key(token);
-
-    let swapper_class = declare("TestSwapper").unwrap().contract_class();
-    let (swapper_address, _) = swapper_class
-        .deploy(@array![s.core.contract_address.into()])
-        .unwrap();
-    let swapper = ITestSwapperDispatcher { contract_address: swapper_address };
-
-    // Bob buys the token on Ekubo with quote
-    let quote_is_token1 = pool_key.token1 == s.quote;
-    approve(s.quote, BOB(), swapper_address, 1_000 * E18);
-    let limit = if quote_is_token1 {
-        max_sqrt_ratio() - 1
-    } else {
-        min_sqrt_ratio()
-    };
-    // only the outer call comes from Bob; Ekubo's callback into the swapper must keep its caller
-    cheat_caller_address(swapper_address, BOB(), CheatSpan::TargetCalls(1));
-    swapper.swap(pool_key, 1_000_000_000_000_000_000_000, quote_is_token1, limit);
-    assert(balance(token, BOB()) > 0, 'bob bought on ekubo');
-
+    // fees: 1% of the 1,000 quote buy, plus token-side fees from the sell
     let creator_before = s.launchpad.get_creator_fees(CREATOR(), s.quote);
-    let (_, quote_fees) = s.launchpad.collect_pool_fees(token);
-    assert(quote_fees > 0, 'fees collected');
-    // 1% of 1000 = 10, minus rounding
-    assert(quote_fees >= 9 * E18 && quote_fees <= 10 * E18, 'fee size');
-    let creator_after = s.launchpad.get_creator_fees(CREATOR(), s.quote);
-    assert(creator_after - creator_before == quote_fees / 2, 'creator half');
+    let (token_fees, quote_fees) = s.launchpad.collect_pool_fees(token);
+    assert(quote_fees >= 9 * E18 && quote_fees <= 10 * E18, 'quote fee size');
+    assert(token_fees > 0, 'token fees');
+    assert(
+        s.launchpad.get_creator_fees(CREATOR(), s.quote) - creator_before == quote_fees / 2,
+        'creator half',
+    );
+
+    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
+    let claimed = s.launchpad.claim_creator_fees(s.quote);
+    stop_cheat_caller_address(s.launchpad.contract_address);
+    assert(claimed == quote_fees / 2, 'claimed');
+    let t_before = balance(s.quote, TREASURY());
+    let withdrawn = s.launchpad.withdraw_treasury_fees(s.quote);
+    assert(balance(s.quote, TREASURY()) - t_before == withdrawn, 'treasury paid');
+    assert(withdrawn == quote_fees - quote_fees / 2, 'treasury half');
+}
+
+#[test]
+fn test_liquidity_is_locked_everyone_can_exit() {
+    let s = setup();
+    let token = launch(s, 0);
+    let pool_key = s.launchpad.get_pool_key(token);
+    let sw = swapper(s);
+    swap_as(sw, ALICE(), pool_key, s.quote, 5_000_000_000_000_000_000_000);
+    swap_as(sw, BOB(), pool_key, s.quote, 5_000_000_000_000_000_000_000);
+    let liquidity = s.core.get_pool_liquidity(pool_key);
+    assert(liquidity > 0, 'liquidity in range');
+    // both sell everything; the pool pays out and ends with no more quote than fees
+    swap_as(sw, ALICE(), pool_key, token, balance(token, ALICE()).try_into().unwrap());
+    swap_as(sw, BOB(), pool_key, token, balance(token, BOB()).try_into().unwrap());
+    assert(balance(token, ALICE()) == 0 && balance(token, BOB()) == 0, 'both exited');
+    // what is left in the core is fee income only (about 1% per trade)
+    assert(balance(s.quote, s.core.contract_address) < 250 * E18, 'only fees left');
 }
 
 // ------------------------------------------------------------------------------------------
@@ -521,10 +366,10 @@ fn test_only_owner_sets_quotes() {
 
 #[test]
 #[should_panic(expected: 'STORK: bad parameter')]
-fn test_trade_fee_hard_cap() {
+fn test_creator_share_cap() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, OWNER());
-    s.launchpad.set_trade_fee(500, 5000);
+    s.launchpad.set_creator_share(10_001);
 }
 
 #[test]
@@ -551,223 +396,120 @@ fn test_quote_list() {
 }
 
 // ------------------------------------------------------------------------------------------
-// fuzz: nobody can extract more quote than they put in, and the curve stays solvent
-// ------------------------------------------------------------------------------------------
-
-#[test]
-#[fuzzer(runs: 64)]
-fn fuzz_buy_sell_unwind_never_profits(a: u128, b: u128) {
-    let s = setup();
-    let token = launch(s, 0);
-    after_snipe_window();
-    let amount_a: u256 = (a % 200_000_000_000_000_000_000_000).into() + 1_000_000; // up to 200k
-    let amount_b: u256 = (b % 50_000_000_000_000_000_000_000).into() + 1_000_000;
-    let alice_start = balance(s.quote, ALICE());
-    let bob_start = balance(s.quote, BOB());
-    let got_a = buy_as(s, ALICE(), token, amount_a);
-    let c = s.launchpad.get_curve(token);
-    if c.state == STATE_TRADING {
-        let got_b = buy_as(s, BOB(), token, amount_b);
-        let c = s.launchpad.get_curve(token);
-        if c.state == STATE_TRADING {
-            // unwind in reverse order: the last buyer exits first
-            sell_as(s, BOB(), token, got_b);
-            sell_as(s, ALICE(), token, got_a);
-            assert(balance(s.quote, ALICE()) <= alice_start, 'alice profited');
-            assert(balance(s.quote, BOB()) <= bob_start, 'bob profited');
-            let c = s.launchpad.get_curve(token);
-            assert(c.tokens_sold == 0, 'all sold back');
-        }
-    }
-    // solvency: contract holds at least curve quote + all fees
-    let c = s.launchpad.get_curve(token);
-    let owed = c.real_quote
-        + s.launchpad.get_treasury_fees(s.quote)
-        + s.launchpad.get_creator_fees(CREATOR(), s.quote);
-    assert(balance(s.quote, s.launchpad.contract_address) >= owed, 'insolvent');
-}
-
-#[test]
-#[fuzzer(runs: 256)]
-fn fuzz_curve_math_rounds_against_trader(qr: u128, tr_seed: u128, amount: u128) {
-    let quote_reserve: u256 = (qr % 1_000_000_000_000_000_000_000_000).into() + 1_000_000;
-    let token_reserve: u256 = (tr_seed % 1_000_000_000).into() * E18 + 1_000 * E18;
-    let quote_in: u256 = (amount % 1_000_000_000_000_000_000_000_000).into() + 1;
-    let out = curve::tokens_out_for_quote_in(quote_reserve, token_reserve, quote_in);
-    assert(out < token_reserve, 'drained');
-    // selling those tokens straight back never returns more than was paid in
-    let back = curve::quote_out_for_tokens_in(quote_reserve + quote_in, token_reserve - out, out);
-    assert(back <= quote_in, 'round trip profit');
-    // k never decreases
-    let k_before = quote_reserve * token_reserve;
-    let k_after = (quote_reserve + quote_in) * (token_reserve - out);
-    assert(k_after >= k_before, 'k decreased');
-}
-
-// ------------------------------------------------------------------------------------------
-// STRK20 protected trading (the privacy pool is simulated by a plain address)
-// ------------------------------------------------------------------------------------------
-
-use stork::anonymizer::{IStorkCurveAnonymizerDispatcher, IStorkCurveAnonymizerDispatcherTrait};
-
-fn POOL() -> ContractAddress {
-    addr('privacy_pool')
-}
-
-fn deploy_anonymizer(s: Setup) -> IStorkCurveAnonymizerDispatcher {
-    let class = declare("StorkCurveAnonymizer").unwrap().contract_class();
-    let (address, _) = class.deploy(@array![s.launchpad.contract_address.into()]).unwrap();
-    start_cheat_caller_address(s.launchpad.contract_address, OWNER());
-    s.launchpad.set_transfer_allowed(POOL(), true);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-    IStorkCurveAnonymizerDispatcher { contract_address: address }
-}
-
-fn transfer_as(token: ContractAddress, from: ContractAddress, to: ContractAddress, amount: u256) {
-    start_cheat_caller_address(token, from);
-    IERC20Dispatcher { contract_address: token }.transfer(to, amount);
-    stop_cheat_caller_address(token);
-}
-
-#[test]
-fn test_protected_buy_and_sell_on_curve() {
-    let s = setup();
-    let token = launch(s, 0);
-    let anon = deploy_anonymizer(s);
-    mint(s.quote, POOL(), 10_000 * E18);
-
-    // pool withdraws the input to the helper, then invokes it
-    let amount_in: u128 = 1_000_000_000_000_000_000_000; // 1000 quote
-    transfer_as(s.quote, POOL(), anon.contract_address, amount_in.into());
-    cheat_caller_address(anon.contract_address, POOL(), CheatSpan::TargetCalls(1));
-    let deposits = anon.privacy_invoke(token, true, amount_in, 1, 'note1');
-    assert(deposits.len() == 1, 'one deposit');
-    let d = *deposits.at(0);
-    assert(d.token == token && d.note_id == 'note1' && d.amount > 0, 'deposit');
-    // the pool pulls the output with the allowance it was given
-    start_cheat_caller_address(token, POOL());
-    IERC20Dispatcher { contract_address: token }
-        .transfer_from(anon.contract_address, POOL(), d.amount.into());
-    stop_cheat_caller_address(token);
-    assert(balance(token, POOL()) == d.amount.into(), 'pool holds tokens');
-    assert(balance(s.quote, anon.contract_address) == 0, 'helper holds no quote');
-    assert(balance(token, anon.contract_address) == 0, 'helper holds no tokens');
-
-    // protected sell of half
-    let sell_amount = d.amount / 2;
-    transfer_as(token, POOL(), anon.contract_address, sell_amount.into());
-    cheat_caller_address(anon.contract_address, POOL(), CheatSpan::TargetCalls(1));
-    let deposits = anon.privacy_invoke(token, false, sell_amount, 1, 'note2');
-    let d2 = *deposits.at(0);
-    assert(d2.token == s.quote && d2.amount > 0, 'quote deposit');
-    assert(
-        IERC20Dispatcher { contract_address: s.quote }
-            .allowance(anon.contract_address, POOL()) == d2
-            .amount
-            .into(),
-        'pool approved',
-    );
-}
-
-#[test]
-#[should_panic(expected: 'ANON: input not fully used')]
-fn test_protected_buy_rejects_partial_fill() {
-    let s = setup();
-    let token = launch(s, 0);
-    let anon = deploy_anonymizer(s);
-    after_snipe_window();
-    // far more than the curve can absorb: the launchpad would only take part of it
-    let amount_in: u128 = 900_000_000_000_000_000_000_000;
-    mint(s.quote, anon.contract_address, amount_in.into());
-    cheat_caller_address(anon.contract_address, POOL(), CheatSpan::TargetCalls(1));
-    anon.privacy_invoke(token, true, amount_in, 1, 'note');
-}
-
-#[test]
-fn test_shielding_before_graduation_needs_allowlist() {
-    let s = setup();
-    let token = launch(s, 0);
-    let got = buy_as(s, ALICE(), token, 500 * E18);
-    deploy_anonymizer(s);
-    // deposit into the allowlisted pool and withdraw to someone else both work
-    transfer_as(token, ALICE(), POOL(), got);
-    transfer_as(token, POOL(), BOB(), got);
-    assert(balance(token, BOB()) == got, 'withdrawn');
-}
-
-#[test]
-#[should_panic(expected: 'STORK: bad parameter')]
-fn test_cannot_allowlist_ekubo_core() {
-    let s = setup();
-    start_cheat_caller_address(s.launchpad.contract_address, OWNER());
-    s.launchpad.set_transfer_allowed(s.core.contract_address, true);
-}
-
-// ------------------------------------------------------------------------------------------
 // quote tokens with few decimals (BTC-style 8, stablecoin-style 6)
 // ------------------------------------------------------------------------------------------
 
-fn graduate_with_small_unit_quote(virtual_quote: u256) {
+fn launch_with_small_unit_quote(virtual_quote: u256) {
     let s = setup();
     let quote = deploy_mock("Small Units", "SMALL");
     start_cheat_caller_address(s.launchpad.contract_address, OWNER());
     s.launchpad.set_quote_config(quote, true, virtual_quote);
     stop_cheat_caller_address(s.launchpad.contract_address);
     let big = virtual_quote * 1000;
-    mint(quote, ALICE(), big);
-    approve(quote, ALICE(), s.launchpad.contract_address, big);
-
-    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s.launchpad.create_token("Small", "SML", "", quote, 0, 0, true, 0, 0);
-    stop_cheat_caller_address(s.launchpad.contract_address);
-
-    // a tiny buy and full sell must not profit
-    let before = balance(quote, ALICE());
-    let got = buy_as(s, ALICE(), token, virtual_quote / 10_000);
-    assert(got > 0, 'tiny buy gives tokens');
-    sell_as(s, ALICE(), token, got);
-    assert(balance(quote, ALICE()) <= before, 'no free money');
-
-    after_snipe_window();
-    let mut guard: u32 = 0;
-    while s.launchpad.get_curve(token).state == STATE_TRADING && guard < 100 {
-        buy_as(s, ALICE(), token, virtual_quote / 2);
-        guard += 1;
+    for who in array![CREATOR(), ALICE()] {
+        mint(quote, who, big);
+        approve(quote, who, s.launchpad.contract_address, big);
     }
-    let c = s.launchpad.get_curve(token);
-    assert(c.state == STATE_COMPLETE, 'complete');
-    assert(c.real_quote > virtual_quote * 28 / 10, 'raised low');
-    assert(c.real_quote < virtual_quote * 29 / 10, 'raised high');
+    let token = launch_with(s, quote, virtual_quote / 100, 0);
+    let got = balance(token, CREATOR());
+    // 1% of the virtual reserve buys roughly 1.06% of supply
+    assert(got > 9_500_000 * E18 && got < 11_500_000 * E18, 'creator buy size');
 
-    s.launchpad.graduate(token);
     let pool_key = s.launchpad.get_pool_key(token);
-    assert(s.core.get_pool_liquidity(pool_key) > 0, 'pool has liquidity');
-
-    let sr = s.core.get_pool_price(pool_key).sqrt_ratio;
-    let expected = if pool_key.token0 == token {
-        (c.quote_reserve * 0x100000000000000000000000000000000 / c.token_reserve)
-    } else {
-        (c.token_reserve * 0x100000000000000000000000000000000 / c.quote_reserve)
-    };
-    // compare sqrt prices: sr^2 / 2^128 vs expected, done as sr vs sqrt(expected) * 2^64
-    let expected_sr: u256 = expected.sqrt().into() * 0x10000000000000000;
-    let diff = if sr > expected_sr {
-        sr - expected_sr
-    } else {
-        expected_sr - sr
-    };
-    // sqrt price within 0.1% (so price within 0.2%)
-    assert(diff * 1000 <= expected_sr, 'pool price off');
+    let sw = swapper(s);
+    // a small round trip must not profit
+    let before = balance(quote, ALICE());
+    swap_as(sw, ALICE(), pool_key, quote, (virtual_quote / 1000).try_into().unwrap());
+    let bought = balance(token, ALICE());
+    assert(bought > 0, 'small buy gives tokens');
+    swap_as(sw, ALICE(), pool_key, token, bought.try_into().unwrap());
+    assert(balance(quote, ALICE()) < before, 'no free money');
 }
 
 #[test]
-fn test_graduates_with_8_decimal_quote() {
+fn test_launch_with_8_decimal_quote() {
     // 0.136 BTC with 8 decimals
-    graduate_with_small_unit_quote(13_600_000);
+    launch_with_small_unit_quote(13_600_000);
 }
 
 #[test]
-fn test_graduates_with_6_decimal_quote() {
+fn test_launch_with_6_decimal_quote() {
     // 5,900 USDC with 6 decimals
-    graduate_with_small_unit_quote(5_900_000_000);
+    launch_with_small_unit_quote(5_900_000_000);
+}
+
+// ------------------------------------------------------------------------------------------
+// someone initializes the coin's pool before the launch (the token address can be predicted)
+// ------------------------------------------------------------------------------------------
+
+fn hash_elements(elems: Span<felt252>) -> felt252 {
+    let mut h: felt252 = 0;
+    for e in elems {
+        h = core::pedersen::pedersen(h, *e);
+    }
+    core::pedersen::pedersen(h, elems.len().into())
+}
+
+/// Address the launchpad's next token will get, for the first launch by CREATOR().
+fn predict_first_token(s: Setup) -> ContractAddress {
+    let salt = core::poseidon::poseidon_hash_span(array![CREATOR().into(), 1].span());
+    let mut calldata: Array<felt252> = array![];
+    let name: ByteArray = "Stork Test";
+    let symbol: ByteArray = "STT";
+    Serde::serialize(@name, ref calldata);
+    Serde::serialize(@symbol, ref calldata);
+    Serde::serialize(@curve::TOTAL_SUPPLY, ref calldata);
+    Serde::serialize(@s.launchpad.contract_address, ref calldata);
+    let h = hash_elements(
+        array![
+            'STARKNET_CONTRACT_ADDRESS',
+            s.launchpad.contract_address.into(),
+            salt,
+            s.token_class.into(),
+            hash_elements(calldata.span()),
+        ]
+            .span(),
+    );
+    h.try_into().unwrap()
+}
+
+fn launch_after_attacker_initialized(tick_negative: bool) {
+    let s = setup();
+    let predicted = predict_first_token(s);
+    let config = s.launchpad.get_config();
+    let (token0, token1) = if predicted < s.quote {
+        (predicted, s.quote)
+    } else {
+        (s.quote, predicted)
+    };
+    let pool_key = PoolKey {
+        token0,
+        token1,
+        fee: config.pool_fee,
+        tick_spacing: config.pool_tick_spacing,
+        extension: Zero::zero(),
+    };
+    s.core.initialize_pool(pool_key, ekubo::types::i129::i129 { mag: 5_000_000, sign: tick_negative });
+
+    let token = launch(s, 1_000 * E18);
+    assert(token == predicted, 'address predicted');
+    assert(s.launchpad.get_pool_key(token) == pool_key, 'same pool');
+    // the launch moved the pool to its own starting price and the creator bought at that price
+    let (lower, upper) = s.launchpad.get_pool_bounds(token);
+    let got = balance(token, CREATOR());
+    assert(got > 11_000_000 * E18 && got < 12_500_000 * E18, 'bought at start price');
+    assert(s.core.get_pool_liquidity(pool_key) > 0, 'liquidity');
+    assert(balance(token, s.launchpad.contract_address) == 0, 'no leftovers');
+    assert(balance(s.quote, s.launchpad.contract_address) == 0, 'no quote kept');
+    let _ = (lower, upper);
+}
+
+#[test]
+fn test_launch_when_pool_preinitialized_high() {
+    launch_after_attacker_initialized(false);
+}
+
+#[test]
+fn test_launch_when_pool_preinitialized_low() {
+    launch_after_attacker_initialized(true);
 }

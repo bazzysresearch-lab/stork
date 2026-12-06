@@ -1,13 +1,11 @@
-//! StorkLaunchpad: token factory, bonding curves, graduation to Ekubo and fee accounting.
+//! StorkLaunchpad: token factory that launches straight into Ekubo, plus fee accounting.
 //!
 //! Flow
-//! 1. `create_token` deploys a StorkToken (whole supply held here) and opens a curve against an
-//!    allowlisted quote token.
-//! 2. `buy` / `sell` trade on the curve. 1% fee (configurable), split creator / treasury.
-//! 3. When all CURVE_SUPPLY tokens are sold the curve is COMPLETE. `graduate` (anyone) seeds a
-//!    full-range Ekubo position at the final curve price with the raised quote and the reserved
-//!    tokens, and burns reserved tokens that are not needed.
-//! 4. The Ekubo position is owned by this contract and there is no code path that removes its
+//! 1. `create_token` deploys a StorkToken and puts its whole supply into a one-sided Ekubo
+//!    position against an allowlisted quote token: token only, from the starting price upward.
+//!    The coin trades on Ekubo from that transaction on. There is no bonding curve.
+//! 2. The creator may buy first inside the launch transaction, as a normal swap on that pool.
+//! 3. The position is owned by this contract and there is no code path that removes its
 //!    liquidity: it is locked forever. `collect_pool_fees` (anyone) collects its trading fees
 //!    and splits them between creator and treasury.
 
@@ -40,8 +38,7 @@ pub mod StorkLaunchpad {
     };
     use crate::curve;
     use crate::interfaces::{
-        Curve, IStorkLaunchpad, LaunchpadConfig, QuoteConfig, STATE_COMPLETE, STATE_GRADUATED,
-        STATE_NONE, STATE_TRADING,
+        Curve, IStorkLaunchpad, LaunchpadConfig, QuoteConfig, STATE_GRADUATED, STATE_NONE,
     };
     use crate::token::{IStorkTokenDispatcher, IStorkTokenDispatcherTrait};
 
@@ -51,11 +48,6 @@ pub mod StorkLaunchpad {
     impl OwnableMixinImpl = OwnableComponent::OwnableMixinImpl<ContractState>;
     impl OwnableInternalImpl = OwnableComponent::InternalImpl<ContractState>;
 
-    /// Hard caps the owner can never exceed.
-    const MAX_TRADE_FEE_BPS: u256 = 300; // 3%
-    /// Launch tax limits: at most 99% and at most 10 minutes.
-    const MAX_LAUNCH_TAX_BPS: u16 = 9900;
-    const MAX_LAUNCH_TAX_SECS: u64 = 600;
     const MIN_VIRTUAL_QUOTE: u256 = 1_000_000; // guards against a zero/near-zero start price
 
     #[storage]
@@ -71,11 +63,8 @@ pub mod StorkLaunchpad {
         creator_share_bps: u256,
         creation_fee_token: ContractAddress,
         creation_fee_amount: u256,
-        snipe_window_secs: u64,
-        snipe_max_buy_bps: u256,
         creator_max_initial_buy_bps: u256,
         launches_paused: bool,
-        buys_paused: bool,
         quote_configs: Map<ContractAddress, QuoteConfig>,
         quote_known: Map<ContractAddress, bool>,
         quote_list: Vec<ContractAddress>,
@@ -83,7 +72,9 @@ pub mod StorkLaunchpad {
         launches: Vec<ContractAddress>,
         creator_fees: Map<(ContractAddress, ContractAddress), u256>,
         treasury_fees: Map<ContractAddress, u256>,
-        transfer_allowed: Map<ContractAddress, bool>,
+        /// lower/upper tick of each coin's locked position (magnitude, is_negative)
+        pool_lower: Map<ContractAddress, (u128, bool)>,
+        pool_upper: Map<ContractAddress, (u128, bool)>,
         nonce: felt252,
     }
 
@@ -93,22 +84,12 @@ pub mod StorkLaunchpad {
         #[flat]
         OwnableEvent: OwnableComponent::Event,
         TokenLaunched: TokenLaunched,
-        Trade: Trade,
-        CurveCompleted: CurveCompleted,
         Graduated: Graduated,
         PoolFeesCollected: PoolFeesCollected,
         CreatorFeesClaimed: CreatorFeesClaimed,
         TreasuryFeesWithdrawn: TreasuryFeesWithdrawn,
         CreatorTransferred: CreatorTransferred,
         QuoteConfigSet: QuoteConfigSet,
-        TransferAllowedSet: TransferAllowedSet,
-    }
-
-    #[derive(Drop, starknet::Event)]
-    pub struct TransferAllowedSet {
-        #[key]
-        pub account: ContractAddress,
-        pub allowed: bool,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -128,30 +109,6 @@ pub mod StorkLaunchpad {
         pub buy_limit: bool,
         pub launch_tax_bps: u16,
         pub launch_tax_secs: u64,
-    }
-
-    #[derive(Drop, starknet::Event)]
-    pub struct Trade {
-        #[key]
-        pub token: ContractAddress,
-        #[key]
-        pub trader: ContractAddress,
-        pub is_buy: bool,
-        /// gross quote paid (buy) or net quote received (sell)
-        pub quote_amount: u256,
-        pub token_amount: u256,
-        pub fee: u256,
-        pub quote_reserve: u256,
-        pub token_reserve: u256,
-        pub tokens_sold: u256,
-        pub timestamp: u64,
-    }
-
-    #[derive(Drop, starknet::Event)]
-    pub struct CurveCompleted {
-        #[key]
-        pub token: ContractAddress,
-        pub real_quote: u256,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -209,42 +166,52 @@ pub mod StorkLaunchpad {
 
     pub mod Errors {
         pub const LAUNCHES_PAUSED: felt252 = 'STORK: launches paused';
-        pub const BUYS_PAUSED: felt252 = 'STORK: buys paused';
         pub const QUOTE_NOT_ALLOWED: felt252 = 'STORK: quote not allowed';
-        pub const NOT_TRADING: felt252 = 'STORK: curve not trading';
-        pub const NOT_COMPLETE: felt252 = 'STORK: curve not complete';
         pub const NOT_GRADUATED: felt252 = 'STORK: not graduated';
         pub const UNKNOWN_TOKEN: felt252 = 'STORK: unknown token';
         pub const ZERO_AMOUNT: felt252 = 'STORK: zero amount';
         pub const SLIPPAGE: felt252 = 'STORK: slippage';
-        pub const SNIPE_CAP: felt252 = 'STORK: buy too large (launch)';
         pub const CREATOR_CAP: felt252 = 'STORK: creator buy too large';
         pub const TRANSFER_FAILED: felt252 = 'STORK: transfer failed';
         pub const NOT_CREATOR: felt252 = 'STORK: not creator';
         pub const BAD_PARAM: felt252 = 'STORK: bad parameter';
-        pub const OVERSOLD: felt252 = 'STORK: sell exceeds sold';
-        pub const INSOLVENT: felt252 = 'STORK: curve insolvent';
         pub const PRICE_NOT_REACHED: felt252 = 'STORK: pool price not reached';
         pub const ZERO_ADDRESS: felt252 = 'STORK: zero address';
+        pub const FRONT_RUN: felt252 = 'STORK: pool was front-run';
     }
 
     #[derive(Copy, Drop, Serde)]
-    struct GraduateData {
+    struct LaunchData {
         pool_key: PoolKey,
+        token_is_0: bool,
+        /// price the pool must sit at before the position is added (a bound of the position)
         target_sqrt_ratio: u256,
-        amount0: u128,
-        amount1: u128,
+        bounds: Bounds,
+        tokens: u128,
+        /// quote the creator spends on the first buy (already held by this contract); 0 = none
+        buy_quote: u128,
+    }
+
+    #[derive(Copy, Drop, Serde)]
+    struct CollectData {
+        pool_key: PoolKey,
+        bounds: Bounds,
     }
 
     #[derive(Copy, Drop, Serde)]
     enum CallbackData {
-        Graduate: GraduateData,
-        CollectFees: PoolKey,
+        Launch: LaunchData,
+        CollectFees: CollectData,
     }
 
     #[derive(Drop, Serde)]
-    struct GraduateResult {
+    struct LaunchResult {
         liquidity: u128,
+        /// tokens the creator's first buy bought, and the quote it cost
+        bought: u128,
+        paid: u128,
+        /// quote received when moving a pre-initialized pool to the starting price
+        quote_received: u128,
     }
 
     #[constructor]
@@ -270,8 +237,6 @@ pub mod StorkLaunchpad {
         self.creator_share_bps.write(5000);
         self.creation_fee_token.write(creation_fee_token);
         self.creation_fee_amount.write(creation_fee_amount);
-        self.snipe_window_secs.write(900);
-        self.snipe_max_buy_bps.write(200);
         self.creator_max_initial_buy_bps.write(500);
     }
 
@@ -352,109 +317,10 @@ pub mod StorkLaunchpad {
             self.treasury_fees.write(fee_token, self.treasury_fees.read(fee_token) + treasury_part);
         }
 
-        /// Computes a buy. Returns (tokens_out, fee, gross_quote_used, completes_curve).
-        /// Fee rate for a buy right now: the coin's launch tax while its window is open (never
-        /// for the creator's buy inside the launch transaction), otherwise the trade fee.
-        fn buy_fee_bps(self: @ContractState, c: @Curve, is_creator_initial_buy: bool) -> u256 {
-            let base = self.trade_fee_bps.read();
-            if is_creator_initial_buy {
-                return base;
-            }
-            let tax: u256 = (*c.launch_tax_bps).into();
-            if tax > base && get_block_timestamp() < *c.launched_at + *c.launch_tax_secs {
-                tax
-            } else {
-                base
-            }
-        }
-
-        fn compute_buy(
-            self: @ContractState, c: @Curve, quote_in: u256, fee_bps: u256,
-        ) -> (u256, u256, u256, bool) {
-            let fee = curve::fee_of(quote_in, fee_bps);
-            let net = quote_in - fee;
-            let remaining = curve::CURVE_SUPPLY - *c.tokens_sold;
-            let tokens_out = curve::tokens_out_for_quote_in(
-                *c.quote_reserve, *c.token_reserve, net,
-            );
-            if tokens_out < remaining {
-                return (tokens_out, fee, quote_in, false);
-            }
-            // cap the buy at the tokens left and only charge what that costs
-            let needed_net = curve::quote_in_for_tokens_out(
-                *c.quote_reserve, *c.token_reserve, remaining,
-            );
-            let gross = curve::gross_for_net(needed_net, fee_bps);
-            let gross = if gross > quote_in {
-                quote_in
-            } else {
-                gross
-            };
-            (remaining, gross - needed_net, gross, true)
-        }
-
-        fn do_buy(
-            ref self: ContractState,
-            token: ContractAddress,
-            buyer: ContractAddress,
-            quote_in: u256,
-            min_tokens_out: u256,
-            is_creator_initial_buy: bool,
-        ) -> u256 {
-            assert(!self.buys_paused.read(), Errors::BUYS_PAUSED);
-            assert(quote_in.is_non_zero(), Errors::ZERO_AMOUNT);
-            let mut c = self.read_curve(token);
-            assert(c.state == STATE_TRADING, Errors::NOT_TRADING);
-
-            let fee_bps = self.buy_fee_bps(@c, is_creator_initial_buy);
-            let (tokens_out, fee, gross, completes) = self.compute_buy(@c, quote_in, fee_bps);
-            assert(tokens_out.is_non_zero(), Errors::ZERO_AMOUNT);
-            assert(tokens_out >= min_tokens_out, Errors::SLIPPAGE);
-
-            if is_creator_initial_buy {
-                let cap = curve::TOTAL_SUPPLY
-                    * self.creator_max_initial_buy_bps.read()
-                    / curve::BPS;
-                assert(tokens_out <= cap, Errors::CREATOR_CAP);
-            } else if c.buy_limit && get_block_timestamp() < c.launched_at
-                + self.snipe_window_secs.read() {
-                let cap = curve::TOTAL_SUPPLY * self.snipe_max_buy_bps.read() / curve::BPS;
-                assert(tokens_out <= cap, Errors::SNIPE_CAP);
-            }
-
-            let net = gross - fee;
-            c.quote_reserve += net;
-            c.token_reserve -= tokens_out;
-            c.real_quote += net;
-            c.tokens_sold += tokens_out;
-            if completes {
-                c.state = STATE_COMPLETE;
-            }
-            self.curves.write(token, c);
-            self.split_fee(c.creator, c.quote, fee);
-
-            pull_in(c.quote, buyer, gross);
-            pay_out(token, buyer, tokens_out);
-
-            self
-                .emit(
-                    Trade {
-                        token,
-                        trader: buyer,
-                        is_buy: true,
-                        quote_amount: gross,
-                        token_amount: tokens_out,
-                        fee,
-                        quote_reserve: c.quote_reserve,
-                        token_reserve: c.token_reserve,
-                        tokens_sold: c.tokens_sold,
-                        timestamp: get_block_timestamp(),
-                    },
-                );
-            if completes {
-                self.emit(CurveCompleted { token, real_quote: c.real_quote });
-            }
-            tokens_out
+        fn bounds_of(self: @ContractState, token: ContractAddress) -> Bounds {
+            let (lm, ls) = self.pool_lower.read(token);
+            let (um, us) = self.pool_upper.read(token);
+            Bounds { lower: i129 { mag: lm, sign: ls }, upper: i129 { mag: um, sign: us } }
         }
 
         fn pool_key_for(
@@ -485,67 +351,129 @@ pub mod StorkLaunchpad {
             let callback = consume_callback_data::<CallbackData>(core, data);
             let mut output: Array<felt252> = array![];
             match callback {
-                CallbackData::Graduate(g) => {
-                    let pool_key = g.pool_key;
-                    let mut d0: i129 = Zero::zero();
-                    let mut d1: i129 = Zero::zero();
+                CallbackData::Launch(l) => {
+                    let pool_key = l.pool_key;
+                    let (token, quote) = if l.token_is_0 {
+                        (pool_key.token0, pool_key.token1)
+                    } else {
+                        (pool_key.token1, pool_key.token0)
+                    };
+                    let mut d_token: i129 = Zero::zero();
+                    let mut d_quote: i129 = Zero::zero();
+                    let mut tokens = l.tokens;
+                    let mut quote_received: u128 = 0;
 
-                    // If someone initialized the pool at another price, move it to ours. The pool
-                    // holds no liquidity of ours yet; any liquidity others added is traded against.
+                    // If someone initialized the pool at another price, move it to ours. Nobody
+                    // else can hold the token yet, so the only liquidity that can sit in the way
+                    // is quote bidding for it: selling into that pays us quote. The move never
+                    // spends quote, and the launch stops if it would.
                     let price = core.get_pool_price(pool_key);
-                    if price.sqrt_ratio != g.target_sqrt_ratio {
-                        let is_token1 = g.target_sqrt_ratio > price.sqrt_ratio;
-                        let max_in = if is_token1 {
-                            g.amount1
+                    if price.sqrt_ratio != l.target_sqrt_ratio {
+                        let is_token1 = l.target_sqrt_ratio > price.sqrt_ratio;
+                        let selling_token = is_token1 != l.token_is_0;
+                        let amount = if selling_token {
+                            tokens
                         } else {
-                            g.amount0
+                            0x1000000000000000000000000
                         };
                         let delta = core
                             .swap(
                                 pool_key,
                                 SwapParameters {
-                                    amount: i129 { mag: max_in, sign: false },
+                                    amount: i129 { mag: amount, sign: false },
                                     is_token1,
-                                    sqrt_ratio_limit: g.target_sqrt_ratio,
+                                    sqrt_ratio_limit: l.target_sqrt_ratio,
                                     skip_ahead: 0,
                                 },
                             );
-                        d0 = d0 + delta.amount0;
-                        d1 = d1 + delta.amount1;
+                        let (dt, dq) = if l.token_is_0 {
+                            (delta.amount0, delta.amount1)
+                        } else {
+                            (delta.amount1, delta.amount0)
+                        };
+                        assert(dq.sign || dq.mag == 0, Errors::FRONT_RUN);
                         assert(
-                            core.get_pool_price(pool_key).sqrt_ratio == g.target_sqrt_ratio,
+                            core.get_pool_price(pool_key).sqrt_ratio == l.target_sqrt_ratio,
                             Errors::PRICE_NOT_REACHED,
                         );
+                        quote_received = dq.mag;
+                        tokens = apply_delta(tokens, dt);
+                        d_token = d_token + dt;
+                        d_quote = d_quote + dq;
                     }
 
-                    let available0 = apply_delta(g.amount0, d0);
-                    let available1 = apply_delta(g.amount1, d1);
-                    let bounds = max_bounds(pool_key.tick_spacing);
+                    // the whole supply, token only, from the starting price upward
+                    let (amount0, amount1) = if l.token_is_0 {
+                        (tokens, 0)
+                    } else {
+                        (0, tokens)
+                    };
                     let liquidity = max_liquidity(
-                        g.target_sqrt_ratio,
-                        tick_to_sqrt_ratio(bounds.lower),
-                        tick_to_sqrt_ratio(bounds.upper),
-                        available0,
-                        available1,
+                        l.target_sqrt_ratio,
+                        tick_to_sqrt_ratio(l.bounds.lower),
+                        tick_to_sqrt_ratio(l.bounds.upper),
+                        amount0,
+                        amount1,
                     );
                     let delta = core
                         .update_position(
                             pool_key,
                             UpdatePositionParameters {
                                 salt: 0,
-                                bounds,
+                                bounds: l.bounds,
                                 liquidity_delta: i129 { mag: liquidity, sign: false },
                             },
                         );
-                    d0 = d0 + delta.amount0;
-                    d1 = d1 + delta.amount1;
-                    handle_delta(core, pool_key.token0, d0, this);
-                    handle_delta(core, pool_key.token1, d1, this);
-                    Serde::serialize(@GraduateResult { liquidity }, ref output);
+                    let (dt, dq) = if l.token_is_0 {
+                        (delta.amount0, delta.amount1)
+                    } else {
+                        (delta.amount1, delta.amount0)
+                    };
+                    assert(dq.mag == 0, Errors::FRONT_RUN);
+                    d_token = d_token + dt;
+
+                    // the creator's first buy: a normal swap on the new pool
+                    let mut bought: u128 = 0;
+                    let mut paid: u128 = 0;
+                    if l.buy_quote > 0 {
+                        let is_token1 = l.token_is_0;
+                        let limit = if is_token1 {
+                            tick_to_sqrt_ratio(l.bounds.upper)
+                        } else {
+                            tick_to_sqrt_ratio(l.bounds.lower)
+                        };
+                        let delta = core
+                            .swap(
+                                pool_key,
+                                SwapParameters {
+                                    amount: i129 { mag: l.buy_quote, sign: false },
+                                    is_token1,
+                                    sqrt_ratio_limit: limit,
+                                    skip_ahead: 0,
+                                },
+                            );
+                        let (dt, dq) = if l.token_is_0 {
+                            (delta.amount0, delta.amount1)
+                        } else {
+                            (delta.amount1, delta.amount0)
+                        };
+                        assert(dt.sign || dt.mag == 0, Errors::FRONT_RUN);
+                        assert(!dq.sign && dq.mag <= l.buy_quote, Errors::FRONT_RUN);
+                        bought = dt.mag;
+                        paid = dq.mag;
+                        d_token = d_token + dt;
+                        d_quote = d_quote + dq;
+                    }
+
+                    handle_delta(core, token, d_token, this);
+                    handle_delta(core, quote, d_quote, this);
+                    Serde::serialize(
+                        @LaunchResult { liquidity, bought, paid, quote_received }, ref output,
+                    );
                 },
-                CallbackData::CollectFees(pool_key) => {
-                    let bounds: Bounds = max_bounds(pool_key.tick_spacing);
-                    let delta = core.collect_fees(pool_key, 0, bounds);
+                CallbackData::CollectFees(c) => {
+                    let pool_key = c.pool_key;
+                    let delta = core.collect_fees(pool_key, 0, c.bounds);
                     handle_delta(core, pool_key.token0, delta.amount0, this);
                     handle_delta(core, pool_key.token1, delta.amount1, this);
                     Serde::serialize(@(delta.amount0.mag, delta.amount1.mag), ref output);
@@ -570,16 +498,12 @@ pub mod StorkLaunchpad {
             quote: ContractAddress,
             initial_buy_quote: u256,
             min_tokens_out: u256,
-            buy_limit: bool,
-            launch_tax_bps: u16,
-            launch_tax_secs: u64,
         ) -> ContractAddress {
             assert(!self.launches_paused.read(), Errors::LAUNCHES_PAUSED);
-            assert(launch_tax_bps <= MAX_LAUNCH_TAX_BPS, Errors::BAD_PARAM);
-            assert(launch_tax_secs <= MAX_LAUNCH_TAX_SECS, Errors::BAD_PARAM);
             let config = self.quote_configs.read(quote);
             assert(config.enabled, Errors::QUOTE_NOT_ALLOWED);
             let creator = get_caller_address();
+            let this = get_contract_address();
 
             // creation fee goes straight to the treasury
             let fee_amount = self.creation_fee_amount.read();
@@ -599,11 +523,41 @@ pub mod StorkLaunchpad {
             Serde::serialize(@name, ref calldata);
             Serde::serialize(@symbol, ref calldata);
             Serde::serialize(@curve::TOTAL_SUPPLY, ref calldata);
-            Serde::serialize(@get_contract_address(), ref calldata);
+            Serde::serialize(@this, ref calldata);
             let (token, _) = deploy_syscall(
                 self.token_class_hash.read(), salt, calldata.span(), false,
             )
                 .unwrap_syscall();
+            // freely transferable from the start: it trades on Ekubo right away
+            IStorkTokenDispatcher { contract_address: token }.mark_graduated();
+
+            // starting price = virtual_quote_reserve / VIRTUAL_TOKEN_RESERVE, snapped to a tick
+            // the pool can use. The position holds token only, on the side where it gets sold
+            // as the price of the token rises.
+            let fee = self.pool_fee.read();
+            let tick_spacing = self.pool_tick_spacing.read();
+            let pool_key = self.pool_key_for(token, quote, fee, tick_spacing);
+            let token_is_0 = pool_key.token0 == token;
+            let raw_sqrt_ratio = if token_is_0 {
+                sqrt_ratio_from_amounts(curve::VIRTUAL_TOKEN_RESERVE, config.virtual_quote_reserve)
+            } else {
+                sqrt_ratio_from_amounts(config.virtual_quote_reserve, curve::VIRTUAL_TOKEN_RESERVE)
+            };
+            let raw_tick = sqrt_ratio_to_tick(raw_sqrt_ratio);
+            let mut start_tick = i129 {
+                mag: raw_tick.mag - raw_tick.mag % tick_spacing, sign: raw_tick.sign,
+            };
+            if start_tick.mag == 0 {
+                start_tick.sign = false;
+            }
+            let full = max_bounds(tick_spacing);
+            let bounds = if token_is_0 {
+                Bounds { lower: start_tick, upper: full.upper }
+            } else {
+                Bounds { lower: full.lower, upper: start_tick }
+            };
+            assert(bounds.lower < bounds.upper, Errors::BAD_PARAM);
+            let target_sqrt_ratio = tick_to_sqrt_ratio(start_tick);
 
             let now = get_block_timestamp();
             self
@@ -618,15 +572,62 @@ pub mod StorkLaunchpad {
                         real_quote: 0,
                         tokens_sold: 0,
                         launched_at: now,
-                        state: STATE_TRADING,
-                        pool_fee: 0,
-                        pool_tick_spacing: 0,
-                        buy_limit,
-                        launch_tax_bps,
-                        launch_tax_secs,
+                        state: STATE_GRADUATED,
+                        pool_fee: fee,
+                        pool_tick_spacing: tick_spacing,
+                        buy_limit: false,
+                        launch_tax_bps: 0,
+                        launch_tax_secs: 0,
                     },
                 );
+            self.pool_lower.write(token, (bounds.lower.mag, bounds.lower.sign));
+            self.pool_upper.write(token, (bounds.upper.mag, bounds.upper.sign));
             self.launches.push(token);
+
+            // the creator's first buy is paid from quote pulled in here; what is not spent goes back
+            pull_in(quote, creator, initial_buy_quote);
+
+            let core = ICoreDispatcher { contract_address: self.ekubo_core.read() };
+            let _ = core.maybe_initialize_pool(pool_key, start_tick);
+            let result: LaunchResult = call_core_with_callback(
+                core,
+                @CallbackData::Launch(
+                    LaunchData {
+                        pool_key,
+                        token_is_0,
+                        target_sqrt_ratio,
+                        bounds,
+                        tokens: to_u128(curve::TOTAL_SUPPLY),
+                        buy_quote: to_u128(initial_buy_quote),
+                    },
+                ),
+            );
+
+            let bought: u256 = result.bought.into();
+            if initial_buy_quote.is_non_zero() {
+                assert(bought.is_non_zero(), Errors::ZERO_AMOUNT);
+                assert(bought >= min_tokens_out, Errors::SLIPPAGE);
+                let cap = curve::TOTAL_SUPPLY
+                    * self.creator_max_initial_buy_bps.read()
+                    / curve::BPS;
+                assert(bought <= cap, Errors::CREATOR_CAP);
+                pay_out(token, creator, bought);
+                pay_out(quote, creator, initial_buy_quote - result.paid.into());
+            }
+            // quote earned while moving a pre-initialized pool belongs to nobody: treasury
+            if result.quote_received > 0 {
+                self
+                    .treasury_fees
+                    .write(
+                        quote, self.treasury_fees.read(quote) + result.quote_received.into(),
+                    );
+            }
+            // rounding dust that did not fit the position is burned
+            let dust = erc20(token).balance_of(this);
+            if dust.is_non_zero() {
+                IStorkTokenDispatcher { contract_address: token }.burn(dust);
+            }
+            let tokens_in_pool = curve::TOTAL_SUPPLY - dust - bought;
 
             self
                 .emit(
@@ -640,154 +641,25 @@ pub mod StorkLaunchpad {
                         virtual_quote_reserve: config.virtual_quote_reserve,
                         virtual_token_reserve: curve::VIRTUAL_TOKEN_RESERVE,
                         timestamp: now,
-                        buy_limit,
-                        launch_tax_bps,
-                        launch_tax_secs,
+                        buy_limit: false,
+                        launch_tax_bps: 0,
+                        launch_tax_secs: 0,
                     },
                 );
-
-            if initial_buy_quote.is_non_zero() {
-                self.do_buy(token, creator, initial_buy_quote, min_tokens_out, true);
-            }
-            token
-        }
-
-        fn buy(
-            ref self: ContractState, token: ContractAddress, quote_in: u256, min_tokens_out: u256,
-        ) -> u256 {
-            self.do_buy(token, get_caller_address(), quote_in, min_tokens_out, false)
-        }
-
-        fn sell(
-            ref self: ContractState, token: ContractAddress, tokens_in: u256, min_quote_out: u256,
-        ) -> u256 {
-            assert(tokens_in.is_non_zero(), Errors::ZERO_AMOUNT);
-            let mut c = self.read_curve(token);
-            assert(c.state == STATE_TRADING, Errors::NOT_TRADING);
-            assert(tokens_in <= c.tokens_sold, Errors::OVERSOLD);
-            let seller = get_caller_address();
-
-            let gross = curve::quote_out_for_tokens_in(c.quote_reserve, c.token_reserve, tokens_in);
-            assert(gross <= c.real_quote, Errors::INSOLVENT);
-            let fee = curve::fee_of(gross, self.trade_fee_bps.read());
-            let net = gross - fee;
-            assert(net.is_non_zero(), Errors::ZERO_AMOUNT);
-            assert(net >= min_quote_out, Errors::SLIPPAGE);
-
-            c.quote_reserve -= gross;
-            c.token_reserve += tokens_in;
-            c.real_quote -= gross;
-            c.tokens_sold -= tokens_in;
-            self.curves.write(token, c);
-            self.split_fee(c.creator, c.quote, fee);
-
-            pull_in(token, seller, tokens_in);
-            pay_out(c.quote, seller, net);
-
-            self
-                .emit(
-                    Trade {
-                        token,
-                        trader: seller,
-                        is_buy: false,
-                        quote_amount: net,
-                        token_amount: tokens_in,
-                        fee,
-                        quote_reserve: c.quote_reserve,
-                        token_reserve: c.token_reserve,
-                        tokens_sold: c.tokens_sold,
-                        timestamp: get_block_timestamp(),
-                    },
-                );
-            net
-        }
-
-        fn graduate(ref self: ContractState, token: ContractAddress) {
-            let mut c = self.read_curve(token);
-            assert(c.state == STATE_COMPLETE, Errors::NOT_COMPLETE);
-            let fee = self.pool_fee.read();
-            let tick_spacing = self.pool_tick_spacing.read();
-
-            // effects first: the curve can no longer trade, the token becomes freely transferable
-            c.state = STATE_GRADUATED;
-            c.pool_fee = fee;
-            c.pool_tick_spacing = tick_spacing;
-            self.curves.write(token, c);
-            IStorkTokenDispatcher { contract_address: token }.mark_graduated();
-
-            let reserved = curve::TOTAL_SUPPLY - curve::CURVE_SUPPLY;
-            let raised = c.real_quote;
-            let mut lp_tokens = curve::lp_tokens_for_price(
-                raised, c.quote_reserve, c.token_reserve,
-            );
-            if lp_tokens > reserved {
-                lp_tokens = reserved;
-            }
-
-            let pool_key = self.pool_key_for(token, c.quote, fee, tick_spacing);
-            let token_is_0 = pool_key.token0 == token;
-            let (amount0, amount1) = if token_is_0 {
-                (lp_tokens, raised)
-            } else {
-                (raised, lp_tokens)
-            };
-            let target_sqrt_ratio = sqrt_ratio_from_amounts(amount0, amount1);
-            let tick = sqrt_ratio_to_tick(target_sqrt_ratio);
-            let target_sqrt_ratio = tick_to_sqrt_ratio(tick);
-
-            let core = ICoreDispatcher { contract_address: self.ekubo_core.read() };
-            let _ = core.maybe_initialize_pool(pool_key, tick);
-
-            let token_dispatcher = erc20(token);
-            let quote_dispatcher = erc20(c.quote);
-            let this = get_contract_address();
-            let token_before = token_dispatcher.balance_of(this);
-            let quote_before = quote_dispatcher.balance_of(this);
-
-            let result: GraduateResult = call_core_with_callback(
-                core,
-                @CallbackData::Graduate(
-                    GraduateData {
-                        pool_key,
-                        target_sqrt_ratio,
-                        amount0: to_u128(amount0),
-                        amount1: to_u128(amount1),
-                    },
-                ),
-            );
-
-            let token_after = token_dispatcher.balance_of(this);
-            let quote_after = quote_dispatcher.balance_of(this);
-            let tokens_in_pool = token_before - token_after;
-            let quote_in_pool = if quote_before >= quote_after {
-                quote_before - quote_after
-            } else {
-                0
-            };
-
-            // reserved tokens left over are burned; quote dust goes to the treasury
-            let leftover_tokens = reserved - tokens_in_pool;
-            if leftover_tokens.is_non_zero() {
-                IStorkTokenDispatcher { contract_address: token }.burn(leftover_tokens);
-            }
-            if raised > quote_in_pool {
-                let dust = raised - quote_in_pool;
-                self.treasury_fees.write(c.quote, self.treasury_fees.read(c.quote) + dust);
-            }
-
             self
                 .emit(
                     Graduated {
                         token,
-                        quote: c.quote,
+                        quote,
                         pool_fee: fee,
                         pool_tick_spacing: tick_spacing,
                         liquidity: result.liquidity,
-                        quote_in_pool,
+                        quote_in_pool: result.paid.into(),
                         tokens_in_pool,
-                        tokens_burned: leftover_tokens,
+                        tokens_burned: dust,
                     },
                 );
+            token
         }
 
         fn collect_pool_fees(ref self: ContractState, token: ContractAddress) -> (u256, u256) {
@@ -796,7 +668,8 @@ pub mod StorkLaunchpad {
             let pool_key = self.pool_key_for(token, c.quote, c.pool_fee, c.pool_tick_spacing);
             let core = ICoreDispatcher { contract_address: self.ekubo_core.read() };
             let (fees0, fees1): (u128, u128) = call_core_with_callback(
-                core, @CallbackData::CollectFees(pool_key),
+                core,
+                @CallbackData::CollectFees(CollectData { pool_key, bounds: self.bounds_of(token) }),
             );
             let (token_fees, quote_fees): (u256, u256) = if pool_key.token0 == token {
                 (fees0.into(), fees1.into())
@@ -846,36 +719,13 @@ pub mod StorkLaunchpad {
 
         fn get_pool_key(self: @ContractState, token: ContractAddress) -> PoolKey {
             let c = self.read_curve(token);
-            let (fee, spacing) = if c.state == STATE_GRADUATED {
-                (c.pool_fee, c.pool_tick_spacing)
-            } else {
-                (self.pool_fee.read(), self.pool_tick_spacing.read())
-            };
-            self.pool_key_for(token, c.quote, fee, spacing)
+            self.pool_key_for(token, c.quote, c.pool_fee, c.pool_tick_spacing)
         }
 
-        fn quote_buy(
-            self: @ContractState, token: ContractAddress, quote_in: u256,
-        ) -> (u256, u256, u256) {
-            let c = self.read_curve(token);
-            if c.state != STATE_TRADING || quote_in.is_zero() {
-                return (0, 0, 0);
-            }
-            let fee_bps = self.buy_fee_bps(@c, false);
-            let (tokens_out, fee, gross, _) = self.compute_buy(@c, quote_in, fee_bps);
-            (tokens_out, fee, gross)
-        }
-
-        fn quote_sell(
-            self: @ContractState, token: ContractAddress, tokens_in: u256,
-        ) -> (u256, u256) {
-            let c = self.read_curve(token);
-            if c.state != STATE_TRADING || tokens_in.is_zero() || tokens_in > c.tokens_sold {
-                return (0, 0);
-            }
-            let gross = curve::quote_out_for_tokens_in(c.quote_reserve, c.token_reserve, tokens_in);
-            let fee = curve::fee_of(gross, self.trade_fee_bps.read());
-            (gross - fee, fee)
+        fn get_pool_bounds(self: @ContractState, token: ContractAddress) -> (i129, i129) {
+            let _ = self.read_curve(token);
+            let b = self.bounds_of(token);
+            (b.lower, b.upper)
         }
 
         fn get_quote_config(self: @ContractState, quote: ContractAddress) -> QuoteConfig {
@@ -925,16 +775,17 @@ pub mod StorkLaunchpad {
                 creator_share_bps: self.creator_share_bps.read(),
                 creation_fee_token: self.creation_fee_token.read(),
                 creation_fee_amount: self.creation_fee_amount.read(),
-                snipe_window_secs: self.snipe_window_secs.read(),
-                snipe_max_buy_bps: self.snipe_max_buy_bps.read(),
+                snipe_window_secs: 0,
+                snipe_max_buy_bps: curve::BPS,
                 creator_max_initial_buy_bps: self.creator_max_initial_buy_bps.read(),
                 launches_paused: self.launches_paused.read(),
-                buys_paused: self.buys_paused.read(),
+                buys_paused: false,
             }
         }
 
         fn is_transfer_allowed(self: @ContractState, account: ContractAddress) -> bool {
-            self.transfer_allowed.read(account)
+            let _ = account;
+            false
         }
 
         // ---- admin ----
@@ -949,7 +800,7 @@ pub mod StorkLaunchpad {
             assert(quote.is_non_zero(), Errors::ZERO_ADDRESS);
             if enabled {
                 assert(virtual_quote_reserve >= MIN_VIRTUAL_QUOTE, Errors::BAD_PARAM);
-                // keeps every curve/graduation product inside u256 and pool amounts inside u128
+                // keeps the price math inside u256
                 assert(
                     virtual_quote_reserve < 0x100000000000000000000000000000_u256,
                     Errors::BAD_PARAM,
@@ -975,29 +826,18 @@ pub mod StorkLaunchpad {
             self.creation_fee_amount.write(amount);
         }
 
-        fn set_trade_fee(ref self: ContractState, trade_fee_bps: u256, creator_share_bps: u256) {
+        fn set_creator_share(ref self: ContractState, creator_share_bps: u256) {
             self.ownable.assert_only_owner();
-            assert(trade_fee_bps <= MAX_TRADE_FEE_BPS, Errors::BAD_PARAM);
             assert(creator_share_bps <= curve::BPS, Errors::BAD_PARAM);
-            self.trade_fee_bps.write(trade_fee_bps);
             self.creator_share_bps.write(creator_share_bps);
         }
 
-        fn set_anti_snipe(
-            ref self: ContractState,
-            window_secs: u64,
-            max_buy_bps: u256,
-            creator_max_initial_buy_bps: u256,
-        ) {
+        fn set_creator_max_initial_buy(ref self: ContractState, creator_max_initial_buy_bps: u256) {
             self.ownable.assert_only_owner();
-            assert(window_secs <= 3600, Errors::BAD_PARAM);
-            assert(max_buy_bps > 0 && max_buy_bps <= curve::BPS, Errors::BAD_PARAM);
             assert(
                 creator_max_initial_buy_bps > 0 && creator_max_initial_buy_bps <= curve::BPS,
                 Errors::BAD_PARAM,
             );
-            self.snipe_window_secs.write(window_secs);
-            self.snipe_max_buy_bps.write(max_buy_bps);
             self.creator_max_initial_buy_bps.write(creator_max_initial_buy_bps);
         }
 
@@ -1013,19 +853,9 @@ pub mod StorkLaunchpad {
             self.token_class_hash.write(class_hash);
         }
 
-        fn set_paused(ref self: ContractState, launches_paused: bool, buys_paused: bool) {
+        fn set_paused(ref self: ContractState, launches_paused: bool) {
             self.ownable.assert_only_owner();
             self.launches_paused.write(launches_paused);
-            self.buys_paused.write(buys_paused);
-        }
-
-        fn set_transfer_allowed(ref self: ContractState, account: ContractAddress, allowed: bool) {
-            self.ownable.assert_only_owner();
-            assert(account.is_non_zero(), Errors::ZERO_ADDRESS);
-            // the Ekubo core must never be able to receive tokens before graduation
-            assert(account != self.ekubo_core.read(), Errors::BAD_PARAM);
-            self.transfer_allowed.write(account, allowed);
-            self.emit(TransferAllowedSet { account, allowed });
         }
     }
 }
