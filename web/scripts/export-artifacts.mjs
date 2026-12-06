@@ -25,4 +25,10 @@ for (const name of ["StorkToken", "StorkLaunchpad", "StorkCurveAnonymizer"]) {
   };
 }
 fs.writeFileSync(path.join(here, "..", "src", "lib", "artifacts.json"), JSON.stringify(manifest, null, 2) + "\n");
+fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(manifest));
+// publish the terminal deploy script and network configs next to the classes (see BASE_URL in deploy.mjs)
+const pub = path.join(here, "..", "public", "deploy");
+fs.mkdirSync(pub, { recursive: true });
+fs.copyFileSync(path.join(here, "deploy.mjs"), path.join(pub, "deploy.mjs"));
+for (const f of fs.readdirSync(path.join(here, "networks"))) fs.copyFileSync(path.join(here, "networks", f), path.join(pub, f));
 console.log(manifest);

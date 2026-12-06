@@ -5,21 +5,33 @@
 //   node scripts/deploy.mjs deploy    deploy the account, declare classes, deploy and configure
 //
 // Env: NETWORK (default sepolia), RPC_URL, KEY_FILE, ARTIFACTS_DIR, OUT_FILE,
-//      OWNER / TREASURY (optional; default to the deployer).
+//      OWNER / TREASURY (optional; default to the deployer),
+//      BASE_URL (optional): a deployed Stork site to fetch the network config and compiled
+//      classes from, so the script runs without the repository or a contracts build.
 // The private key lives only in KEY_FILE (mode 600) and is never printed.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Account, CallData, RpcProvider, cairo, ec, hash, json } from "starknet";
+import { Account, CallData, RpcProvider, cairo, compareVersions, ec, hash, json } from "starknet";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const network = process.env.NETWORK ?? "sepolia";
-const cfg = JSON.parse(fs.readFileSync(path.join(here, "networks", `${network}.json`), "utf8"));
+const baseUrl = process.env.BASE_URL?.replace(/\/$/, "");
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`GET ${url} failed (${res.status})`);
+  return json.parse(await res.text());
+}
+const cfg = baseUrl
+  ? await fetchJson(`${baseUrl}/deploy/${network}.json`)
+  : JSON.parse(fs.readFileSync(path.join(here, "networks", `${network}.json`), "utf8"));
 const rpcUrl = process.env.RPC_URL ?? cfg.rpcUrl;
 const keyFile = process.env.KEY_FILE ?? path.join(os.homedir(), ".stork", `deployer-${network}.json`);
 const artifacts = process.env.ARTIFACTS_DIR ?? path.join(here, "..", "..", "contracts", "target", "dev");
-const outFile = process.env.OUT_FILE ?? path.join(here, "..", "..", "deployments", `${network}.json`);
+const outFile =
+  process.env.OUT_FILE ??
+  (baseUrl ? path.join(process.cwd(), `stork-${network}.json`) : path.join(here, "..", "..", "deployments", `${network}.json`));
 
 const provider = new RpcProvider({ nodeUrl: rpcUrl });
 const log = (...a) => console.log(...a);
@@ -65,7 +77,19 @@ function writeState(s) {
   fs.writeFileSync(outFile, JSON.stringify(s, null, 2) + "\n");
 }
 
-function artifact(name) {
+/** Declare payload: Sierra class plus compiled class hash (Blake2s from Starknet 0.14.1, Poseidon before). */
+async function artifact(name) {
+  if (baseUrl) {
+    const manifest = await fetchJson(`${baseUrl}/artifacts/manifest.json`);
+    const block = await provider.getBlock("latest");
+    const legacy = compareVersions(block.starknet_version ?? "0.14.1", "0.14.1") < 0;
+    const m = manifest[name];
+    return {
+      contract: await fetchJson(`${baseUrl}/artifacts/${name}.json`),
+      classHash: m.classHash,
+      compiledClassHash: legacy ? m.compiledClassHashLegacy : m.compiledClassHash,
+    };
+  }
   const read = (suffix) =>
     json.parse(fs.readFileSync(path.join(artifacts, `stork_${name}.${suffix}.json`), "utf8"));
   return { contract: read("contract_class"), casm: read("compiled_contract_class") };
@@ -103,7 +127,7 @@ async function cmdDeploy() {
   const classes = {};
   for (const name of ["StorkToken", "StorkLaunchpad", "StorkCurveAnonymizer"]) {
     log(`declaring ${name}…`);
-    const res = await account.declareIfNot(artifact(name));
+    const res = await account.declareIfNot(await artifact(name));
     if (res.transaction_hash) await provider.waitForTransaction(res.transaction_hash);
     classes[name] = res.class_hash;
     log(`  ${res.class_hash}${res.transaction_hash ? "" : " (already declared)"}`);
