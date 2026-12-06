@@ -94,9 +94,9 @@ export async function bridgeSol(from: string, to: string, lamports: bigint): Pro
 export type StarkSwap = { quoteId: string; sellAmount: bigint; buyAmount: bigint; minBuyAmount: bigint };
 const SWAP_SLIPPAGE = 0.01;
 
-/** Best price for swapping bridged SOL into `buyToken` on Starknet. */
-export async function starkSwapQuote(buyToken: string, sellAmount: bigint, taker: string): Promise<StarkSwap> {
-  const q = new URLSearchParams({ sellTokenAddress: SOL_TOKEN, buyTokenAddress: buyToken, sellAmount: "0x" + sellAmount.toString(16), takerAddress: taker });
+/** Best price for swapping bridged SOL into `buyToken` on Starknet (or `sellToken` into something else). */
+export async function starkSwapQuote(buyToken: string, sellAmount: bigint, taker: string, sellToken: string = SOL_TOKEN): Promise<StarkSwap> {
+  const q = new URLSearchParams({ sellTokenAddress: sellToken, buyTokenAddress: buyToken, sellAmount: "0x" + sellAmount.toString(16), takerAddress: taker });
   const res = await fetch(`${AVNU_API}/swap/v2/quotes?${q}`);
   const list = (await res.json().catch(() => null)) as { quoteId: string; sellAmount: string; buyAmount: string }[] | null;
   if (!res.ok || !Array.isArray(list) || !list.length) throw new Error("No swap route for this pair right now");
@@ -106,17 +106,39 @@ export async function starkSwapQuote(buyToken: string, sellAmount: bigint, taker
 }
 
 /** The Starknet calls that carry out a quoted swap (approve + swap). They only move the taker's own tokens. */
-export async function starkSwapCalls(quoteId: string, taker: string, sellAmount: bigint): Promise<Call[]> {
+export async function starkSwapCalls(quoteId: string, taker: string, sellAmount: bigint, sellToken: string = SOL_TOKEN): Promise<Call[]> {
   const res = await fetch(`${AVNU_API}/swap/v2/build`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ quoteId, takerAddress: taker, slippage: SWAP_SLIPPAGE, includeApprove: true }),
   });
   const json = (await res.json().catch(() => null)) as { calls?: { contractAddress: string; entrypoint: string; calldata: string[] }[] } | null;
-  if (!res.ok || !json?.calls?.length) throw new Error("The swap could not be prepared. Your SOL is in your Solark account.");
-  // only two shapes are accepted: an approve on the SOL token, and one call on the swap router it approves
+  if (!res.ok || !json?.calls?.length) throw new Error("The swap could not be prepared. Your funds are still in your Solark account.");
+  // only two shapes are accepted: an approve on the token being sold, and one call on the swap router it approves
   const [approve, swap, ...rest] = json.calls;
-  if (rest.length || !swap || approve.entrypoint !== "approve" || BigInt(approve.contractAddress) !== BigInt(SOL_TOKEN) || BigInt(approve.calldata[0]) !== BigInt(swap.contractAddress) || BigInt(approve.calldata[1]) > sellAmount || BigInt(approve.calldata[2] ?? 0) !== 0n)
+  if (rest.length || !swap || approve.entrypoint !== "approve" || BigInt(approve.contractAddress) !== BigInt(sellToken) || BigInt(approve.calldata[0]) !== BigInt(swap.contractAddress) || BigInt(approve.calldata[1]) > sellAmount || BigInt(approve.calldata[2] ?? 0) !== 0n)
     throw new Error("The swap service returned unexpected steps. Nothing was signed.");
   return json.calls.map((c) => ({ contractAddress: c.contractAddress, entrypoint: c.entrypoint, calldata: c.calldata }));
+}
+
+const SOLANA_DOMAIN = 1399811149;
+
+/** What the Hyperlane bridge charges, in STRK, to carry SOL from Starknet back to Solana. */
+export async function bridgeBackFee(): Promise<bigint> {
+  const { provider } = await import("./chain");
+  const r = await provider.callContract({ contractAddress: SOL_TOKEN, entrypoint: "quote_gas_payment", calldata: [String(SOLANA_DOMAIN)] });
+  return BigInt(r[0]) + (BigInt(r[1] ?? 0) << 128n);
+}
+
+/** Calls that send `amount` of bridged SOL from a Starknet account to `solanaAddress`. The STRK fee is pulled by the SOL token contract. */
+export async function bridgeBackCalls(solanaAddress: string, amount: bigint, strkFee: bigint, strk: string): Promise<Call[]> {
+  const { PublicKey } = await import("@solana/web3.js");
+  const key = BigInt("0x" + Array.from(new PublicKey(solanaAddress).toBytes(), (b) => b.toString(16).padStart(2, "0")).join(""));
+  const lo = (v: bigint) => "0x" + (v & ((1n << 128n) - 1n)).toString(16);
+  const hi = (v: bigint) => "0x" + (v >> 128n).toString(16);
+  return [
+    { contractAddress: strk, entrypoint: "approve", calldata: [SOL_TOKEN, lo(strkFee), hi(strkFee)] },
+    // destination, recipient, amount, fee, no hook metadata, no hook
+    { contractAddress: SOL_TOKEN, entrypoint: "transfer_remote", calldata: [String(SOLANA_DOMAIN), lo(key), hi(key), lo(amount), hi(amount), lo(strkFee), hi(strkFee), "0x1", "0x1"] },
+  ];
 }

@@ -236,7 +236,7 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
       )}
       {done && <p className="mt-3 text-sm text-up">{done}</p>}
       {error && <p className="mt-3 rounded-lg border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
-      <p className="mt-3 text-xs text-muted">Two approvals in Phantom. The price can move while the SOL crosses; the buy allows {String(SLIPPAGE_PCT)}% and otherwise leaves the SOL in your Solark account. Bridge by Hyperlane, swap by AVNU (0.1% fee). About {formatUnits(GAS_KEEP, 9, 3)} SOL stays in your Solark account for network fees.</p>
+      <p className="mt-3 text-xs text-muted">Two approvals in Phantom. The price can move while the SOL crosses; the buy allows {String(SLIPPAGE_PCT)}% and otherwise leaves the SOL in your Solark account. Bridge by Hyperlane, swap by AVNU (0.1% fee). About {formatUnits(GAS_KEEP, 9, 4)} SOL stays in your Solark account for network fees.</p>
     </div>
   );
 }
