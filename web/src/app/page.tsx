@@ -53,8 +53,6 @@ export default function HomePage() {
         <BuySteps />
       </div>
 
-      <FlywheelPanel />
-
       <section id="explore" className="mt-16 scroll-mt-28">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
@@ -85,6 +83,8 @@ export default function HomePage() {
           </div>
         )}
       </section>
+
+      <FlywheelPanel />
     </div>
   );
 }

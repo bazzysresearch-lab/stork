@@ -1,45 +1,75 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BUYBACK_MODE, BUYBACK_WALLET, SOLARK_MINT } from "@/lib/config";
+import { BUYBACK_MODE, SOLARK_MINT } from "@/lib/config";
 
-type Stats = { held: number | null };
+type Status = {
+  solanaWallet: string;
+  starknetWallet: string;
+  runEveryHours: number;
+  starknet?: { deployed: boolean; feesFlowToBot: boolean; strk: string; bridgedSol: string; feesWaiting: { symbol: string; decimals: number; amount: string }[] };
+  solana?: { sol: string; decimals: number; supply: string; solSpent: string; bought: string; burned: string; lastRun: number | null; nextRun: number | null; events: { kind: "buy" | "burn" | "in"; amount: string; sol?: string; sig: string; at: number | null }[] };
+};
 
-/** Homepage panel: Solark's share of trading fees buys $SOLARK on Solana. */
+const n = (raw: string | undefined, dec: number, digits = 2) => (raw ? Number(raw) / 10 ** dec : 0).toLocaleString(undefined, { maximumFractionDigits: digits });
+const ago = (t: number | null) => {
+  if (!t) return "—";
+  const s = Math.round(Date.now() / 1000 - t);
+  if (s < 0) return `in ${Math.ceil(-s / 60)} min`;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+};
+const until = (t: number | null) => {
+  if (!t) return "after the first run";
+  const s = Math.round(t - Date.now() / 1000);
+  if (s <= 0) return "any minute";
+  return s < 3600 ? `in ${Math.ceil(s / 60)} min` : `in ${(s / 3600).toFixed(1)} h`;
+};
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="rounded-xl border border-line bg-white/[0.02] p-4">
+      <p className="text-xs text-muted">{label}</p>
+      <p className="num mt-1 text-xl font-bold">{value}</p>
+      {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
+    </div>
+  );
+}
+
+/** Homepage panel: Solark's share of trading fees buys $SOLARK on Solana and burns it. Live status from /api/flywheel. */
 export function FlywheelPanel() {
   const [copied, setCopied] = useState(false);
-  const [stats, setStats] = useState<Stats>({ held: null });
+  const [st, setSt] = useState<Status | null>(null);
 
   useEffect(() => {
-    if (!BUYBACK_WALLET || BUYBACK_MODE !== "keep") return;
-    fetch("/api/solrpc", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTokenAccountsByOwner", params: [BUYBACK_WALLET, { mint: SOLARK_MINT }, { encoding: "jsonParsed" }] }),
-    })
-      .then((r) => r.json())
-      .then((j) => {
-        const list = (j?.result?.value ?? []) as { account: { data: { parsed: { info: { tokenAmount: { uiAmount: number } } } } } }[];
-        setStats({ held: list.reduce((a, x) => a + (x.account.data.parsed.info.tokenAmount.uiAmount || 0), 0) });
-      })
-      .catch(() => undefined);
+    const load = () => fetch("/api/flywheel").then((r) => r.json()).then(setSt).catch(() => undefined);
+    load();
+    const t = setInterval(load, 60_000);
+    return () => clearInterval(t);
   }, []);
 
-  const steps = [
-    { n: "1", title: "Coins trade on Solark", body: "Every trade pays a 1% pool fee. Half goes to the coin's creator." },
-    { n: "2", title: "Solark's half becomes SOL", body: "The platform's share is swapped to SOL and sent to Solana in batches." },
-    { n: "3", title: BUYBACK_MODE === "burn" ? "It buys and burns $SOLARK" : "It buys $SOLARK", body: BUYBACK_MODE === "burn" ? "The SOL buys $SOLARK on the open market, and every token bought is burned." : "The SOL buys $SOLARK on the open market and holds it in a public Solark wallet." },
-  ];
+  const s = st?.solana;
+  const k = st?.starknet;
+  const dec = s?.decimals ?? 6;
+  const live = !!k?.deployed && !!k?.feesFlowToBot;
+  const state = !st ? "Loading…" : live ? "Live" : k && !k.deployed ? "Setting up" : "Waiting to switch on";
 
   return (
-    <section aria-label="Solark fee flywheel" className="card mt-16 overflow-hidden p-6 sm:p-8">
-      <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+    <section aria-label="$SOLARK buyback and burn" className="card mt-16 overflow-hidden p-6 sm:p-8">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
         <div className="max-w-xl">
-          <p className="text-xs font-bold uppercase tracking-wider text-coral">Fee flywheel</p>
+          <div className="flex items-center gap-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-coral">Buyback and burn</p>
+            <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${live ? "bg-up/15 text-up" : "bg-white/[0.06] text-muted"}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-up" : "bg-muted"}`} />
+              {state}
+            </span>
+          </div>
           <h2 className="mt-2 text-2xl font-bold sm:text-3xl" style={{ fontFamily: "var(--font-display)" }}>
             Every trade buys <span className="grad-text">$SOLARK</span>
           </h2>
-          <p className="mt-3 text-sm text-muted sm:text-base">More coins and more trading on Solark means more buying of $SOLARK on Solana.</p>
+          <p className="mt-2 text-sm text-muted">Platform fees buy and burn $SOLARK on Solana, every {st?.runEveryHours ?? 6} h.</p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
           <a className="btn btn-primary" href={`https://pump.fun/coin/${SOLARK_MINT}`} target="_blank" rel="noreferrer">Buy $SOLARK on pump.fun</a>
@@ -53,19 +83,42 @@ export function FlywheelPanel() {
           </button>
         </div>
       </div>
-      <div className="mt-6 grid gap-3 sm:grid-cols-3">
-        {steps.map((s) => (
-          <div key={s.n} className="rounded-xl border border-line bg-white/[0.02] p-4">
-            <span className="num grid h-7 w-7 place-items-center rounded-full bg-coral text-xs font-bold text-white">{s.n}</span>
-            <p className="mt-3 font-bold">{s.title}</p>
-            <p className="mt-1 text-sm text-muted">{s.body}</p>
-          </div>
-        ))}
+
+      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="$SOLARK burned" value={n(s?.burned, dec, 0)} sub={s ? `${((Number(s.burned) / 10 ** dec / 1e9) * 100).toFixed(3)}% of supply` : undefined} />
+        <Stat label="SOL spent on buybacks" value={n(s?.solSpent, 9, 4)} sub={`${n(s?.bought, dec, 0)} $SOLARK bought`} />
+        <Stat label="Last run" value={ago(s?.lastRun ?? null)} sub={`Next ${until(s?.nextRun ?? null)}`} />
+        <Stat
+          label="Waiting to be bought"
+          value={`${n(s?.sol, 9, 4)} SOL`}
+          sub={k ? `+ ${n(k.bridgedSol, 9, 4)} SOL on Starknet${k.feesWaiting.length ? `, fees: ${k.feesWaiting.map((f) => `${n(f.amount, f.decimals, 3)} ${f.symbol}`).join(", ")}` : ""}` : undefined}
+        />
       </div>
+
+      {s && s.events.length > 0 && (
+        <div className="mt-5">
+          <p className="text-xs font-bold uppercase tracking-wider text-muted">Recent activity</p>
+          <ul className="mt-2 divide-y divide-line/60 text-sm">
+            {s.events.map((e) => (
+              <li key={e.sig} className="flex items-center gap-3 py-2">
+                <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${e.kind === "burn" ? "bg-coral/15 text-coral" : e.kind === "buy" ? "bg-up/15 text-up" : "bg-white/[0.06] text-muted"}`}>{e.kind === "burn" ? "Burn" : e.kind === "buy" ? "Buy" : "SOL in"}</span>
+                <span className="num">
+                  {e.kind === "burn" && `${n(e.amount, dec, 0)} $SOLARK burned`}
+                  {e.kind === "buy" && `${n(e.sol, 9, 4)} SOL → ${n(e.amount, dec, 0)} $SOLARK`}
+                  {e.kind === "in" && `${n(e.sol, 9, 4)} SOL arrived from fees`}
+                </span>
+                <span className="ml-auto text-xs text-muted">{ago(e.at)}</span>
+                <a className="text-xs text-coral hover:underline" href={`https://solscan.io/tx/${e.sig}`} target="_blank" rel="noreferrer">View</a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <p className="mt-4 text-xs text-muted">
-        {BUYBACK_WALLET
-          ? <>Buyback wallet <a className="text-coral hover:underline" href={`https://solscan.io/account/${BUYBACK_WALLET}`} target="_blank" rel="noreferrer">{BUYBACK_WALLET.slice(0, 4)}…{BUYBACK_WALLET.slice(-4)}</a>{stats.held !== null && <> holds {Math.round(stats.held).toLocaleString()} $SOLARK</>}</>
-          : "Buybacks start soon."}
+        Bot wallets, public:{" "}
+        {st?.solanaWallet && <a className="text-coral hover:underline" href={`https://solscan.io/account/${st.solanaWallet}`} target="_blank" rel="noreferrer">Solana {st.solanaWallet.slice(0, 4)}…{st.solanaWallet.slice(-4)}</a>}
+        {st?.starknetWallet && <> · <a className="text-coral hover:underline" href={`https://voyager.online/contract/${st.starknetWallet}`} target="_blank" rel="noreferrer">Starknet {st.starknetWallet.slice(0, 6)}…{st.starknetWallet.slice(-4)}</a></>}
       </p>
     </section>
   );
