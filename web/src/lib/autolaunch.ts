@@ -47,7 +47,7 @@ export type State = {
 const DRY = process.env.AUTOLAUNCH_DRYRUN === "1";
 
 export function enabled(): boolean {
-  return (process.env.AUTOLAUNCH_ENABLED === "1" || DRY) && !!process.env.LAUNCHER_STARK_KEY && !!process.env.BLOB_READ_WRITE_TOKEN && !!LAUNCHPAD_ADDRESS;
+  return (DRY || (process.env.AUTOLAUNCH_ENABLED === "1" && !!process.env.LAUNCHER_STARK_KEY)) && !!process.env.BLOB_READ_WRITE_TOKEN && !!LAUNCHPAD_ADDRESS;
 }
 
 /** True when the server has what it needs to derive the wallet (even while the job is off). */
