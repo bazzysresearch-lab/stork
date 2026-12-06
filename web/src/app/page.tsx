@@ -37,7 +37,7 @@ export default function HomePage() {
         <h1 className="hero-title mt-6 text-[42px] sm:text-[68px]">
           Starknet coins.
           <br />
-          <span className="grad-text">Bought with SOL.</span>
+          <span className="grad-text">Deploy with SOL.</span>
         </h1>
         <p className="mx-auto mt-5 max-w-xl text-base text-white/70 sm:text-lg">
           Create a coin in one step. It trades from the first second with locked liquidity, and Solana users buy it with the SOL they already have.
