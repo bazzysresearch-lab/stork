@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { ImageUpload } from "@/components/ImageUpload";
 import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
+import { SolLaunch } from "@/components/SolLaunch";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
 import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
@@ -14,7 +15,7 @@ import { createTokenCalls, txError } from "@/lib/tx";
 
 export default function LaunchPage() {
   const router = useRouter();
-  const { account, address, open } = useWallet();
+  const { account, address, kind, open } = useWallet();
   const quotes = useAsync(getQuoteTokens, []);
   const config = useAsync(getConfig, []);
   const [name, setName] = useState("");
@@ -76,6 +77,17 @@ export default function LaunchPage() {
   const tooBig = !!preview && preview.pct > safePct;
   const imageOk = image === "" || !!safeUrl(image);
   const valid = name.trim().length >= 2 && name.length <= 32 && /^[A-Za-z0-9]{2,10}$/.test(symbol) && !!quote && !tooBig && imageOk && !uploading;
+
+  function buildForm() {
+    const meta: Record<string, string> = {};
+    if (image) meta.image = image.trim();
+    if (description) meta.description = description.trim();
+    if (twitter) meta.twitter = twitter.trim();
+    if (telegram) meta.telegram = telegram.trim();
+    if (website.trim()) meta.website = website.trim();
+    return { name: name.trim(), symbol: symbol.toUpperCase(), metadataUri: Object.keys(meta).length ? JSON.stringify(meta) : "" };
+  }
+  const formValid = name.trim().length >= 2 && name.length <= 32 && /^[A-Za-z0-9]{2,10}$/.test(symbol) && !!quote && imageOk && !uploading;
 
   async function submit() {
     if (!account || !address) return open();
@@ -175,6 +187,10 @@ export default function LaunchPage() {
             </div>
           </details>
 
+          {kind === "solana" && (
+            <SolLaunch valid={formValid} quote={quote} cfg={cfg ?? undefined} maxPct={maxPct} build={buildForm} onLaunched={(t) => router.push(t ? `/token/${t}` : "/")} />
+          )}
+          {kind === "solana" && <p className="text-center text-xs text-muted">Or, if your Solark account already holds the pair token, launch with it directly:</p>}
           {short && <p className="rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">Not enough balance. {short}</p>}
           {error && <p className="rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
           <button className="btn btn-coral w-full" disabled={PREVIEW_MODE || busy || (!!address && (!valid || !!short)) || cfg?.launchesPaused} onClick={submit}>
