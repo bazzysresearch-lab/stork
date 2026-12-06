@@ -171,6 +171,11 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
   const insufficient = !!address && quote.raw > balance;
   const canShield = protectedOn && insufficient && quote.raw <= publicBalance && quote.raw > 0n;
   const paused = side === "buy" && config.buysPaused && !graduated;
+  // launch buy limit: one buy may get at most snipeMaxBuyBps of total supply during the window
+  const limitEnds = token.launchedAt + config.snipeWindowSecs;
+  const limitCap = (1_000_000_000n * 10n ** 18n * config.snipeMaxBuyBps) / 10_000n;
+  const overLimit =
+    side === "buy" && !graduated && token.buyLimit && Date.now() / 1000 < limitEnds && quote.out > limitCap;
   const outShielded = side === "buy" ? shielded.token : shielded.quote;
   const outToken = side === "buy" ? token.address : token.quote;
 
@@ -232,6 +237,11 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </div>
       </dl>
 
+      {overLimit && (
+        <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">
+          This coin has a buy limit until {new Date(limitEnds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: one buy can get at most {formatUnits(limitCap, 18, 0)} {token.symbol} ({Number(config.snipeMaxBuyBps) / 100}% of supply). Lower the amount or wait.
+        </p>
+      )}
       {quote.capped && <p className="mt-3 text-sm text-coral-soft">{protectedOn ? "This buy is larger than what is left on the curve. Lower the amount, or turn Protected off for the final buy." : "This buy completes the curve. You only pay for the tokens that are left."}</p>}
       {error && <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
       {notice && <p className="mt-3 rounded-2xl border border-up/40 bg-up/10 p-3 text-sm text-up">{notice}</p>}
@@ -241,8 +251,8 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
           {busy ? "Confirm in your wallet…" : `Shield ${amount} ${inSymbol} first`}
         </button>
       ) : (
-        <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || paused || (protectedOn && quote.capped) || (graduated && !pool && !PREVIEW_MODE) || (!!address && (quote.raw <= 0n || insufficient))} onClick={address ? submit : open}>
-          {PREVIEW_MODE ? "Trading opens when the contract is live" : paused ? "Buying is paused" : busy ? "Confirm in your wallet…" : !address ? "Connect wallet" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
+        <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || paused || (protectedOn && quote.capped) || (graduated && !pool && !PREVIEW_MODE) || (!!address && (quote.raw <= 0n || insufficient || overLimit))} onClick={address ? submit : open}>
+          {PREVIEW_MODE ? "Trading opens when the contract is live" : paused ? "Buying is paused" : busy ? "Confirm in your wallet…" : !address ? "Connect wallet" : overLimit ? "Over the launch buy limit" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
         </button>
       )}
 
