@@ -5,7 +5,7 @@ import { ImageUpload } from "@/components/ImageUpload";
 import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { useWallet } from "@/components/Wallet";
-import { getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
+import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
 import { PREVIEW_MODE, SITE_URL, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
 import { feeOf, tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
@@ -43,6 +43,26 @@ export default function LaunchPage() {
     const startMcap = (toNumber(quote.virtualQuote, quote.meta.decimals) / toNumber(VIRTUAL_TOKEN_RESERVE)) * 1_000_000_000;
     return { gross, out, pct, startMcap };
   }, [quote, cfg, buy]);
+
+  // wallet balances of the pair token and the launch-fee token, to warn before the wallet popup fails
+  const feeToken = cfg?.creationFeeToken;
+  const balances = useAsync(async () => {
+    if (PREVIEW_MODE || !address || !quote || !feeToken) return null;
+    const [q, f] = await Promise.all([balanceOf(quote.address, address), balanceOf(feeToken, address)]);
+    return { q, f };
+  }, [address, quote?.address, feeToken]);
+  const short = useMemo(() => {
+    const b = balances.data;
+    if (!b || !cfg || !quote || !preview) return null;
+    const same = BigInt(cfg.creationFeeToken) === BigInt(quote.address);
+    if (same) {
+      const need = preview.gross + cfg.creationFeeAmount;
+      return b.q < need ? `You need ${formatUnits(need, quote.meta.decimals, 2)} ${quote.meta.symbol} (first buy plus the launch fee) and a little more for gas. This wallet has ${formatUnits(b.q, quote.meta.decimals, 2)}.` : null;
+    }
+    if (b.f < cfg.creationFeeAmount) return `The launch fee is ${formatUnits(cfg.creationFeeAmount, 18, 2)} STRK. This wallet has ${formatUnits(b.f, 18, 2)} STRK.`;
+    if (b.q < preview.gross) return `Your first buy is ${formatUnits(preview.gross, quote.meta.decimals, 4)} ${quote.meta.symbol}. This wallet has ${formatUnits(b.q, quote.meta.decimals, 4)}.`;
+    return null;
+  }, [balances.data, cfg, quote, preview]);
 
   const maxPct = cfg ? Number(cfg.creatorMaxInitialBuyBps) / 100 : 5;
   const tooBig = !!preview && preview.pct > maxPct;
@@ -147,8 +167,9 @@ export default function LaunchPage() {
             </div>
           </details>
 
+          {short && <p className="rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">Not enough balance. {short}</p>}
           {error && <p className="rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
-          <button className="btn btn-coral w-full" disabled={PREVIEW_MODE || busy || (!!address && !valid) || cfg?.launchesPaused} onClick={submit}>
+          <button className="btn btn-coral w-full" disabled={PREVIEW_MODE || busy || (!!address && (!valid || !!short)) || cfg?.launchesPaused} onClick={submit}>
             {PREVIEW_MODE ? "Launching opens when the contract is live" : cfg?.launchesPaused ? "Launches are paused" : busy ? "Confirm in your wallet…" : address ? "Launch coin" : "Connect wallet to launch"}
           </button>
         </div>
