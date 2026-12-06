@@ -6,11 +6,11 @@
   --color-panel-2: #0c1630;
   --color-line: #172342;
   --color-muted: #94a0bd;
-  --color-coral: #14f195;
-  --color-coral-soft: #8dfbd0;
+  --color-coral: #9d5cff;
+  --color-coral-soft: #b58aff;
   --color-navy: #0c0c4f;
   --color-indigo: #28286e;
-  --color-violet: #14f195;
+  --color-violet: #9d5cff;
   --color-up: #3fcf9a;
   --color-down: #ff6b7a;
   --font-sans: "Manrope Variable", ui-sans-serif, system-ui, sans-serif;
@@ -29,14 +29,14 @@ body {
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
   background:
-    radial-gradient(1100px 520px at 50% -200px, rgba(20, 241, 149, 0.09), transparent 65%),
+    radial-gradient(1100px 520px at 50% -200px, rgba(157, 92, 255, 0.14), transparent 65%),
     var(--color-ink);
   background-repeat: no-repeat;
 }
 
 ::selection {
   background: var(--color-coral);
-  color: #0b0b12;
+  color: #fff;
 }
 
 .num {
@@ -55,8 +55,8 @@ body {
 }
 .card-hover:hover {
   transform: translateY(-2px);
-  border-color: rgba(20, 241, 149, 0.5);
-  box-shadow: 0 12px 40px -22px rgba(20, 241, 149, 0.5);
+  border-color: rgba(157, 92, 255, 0.55);
+  box-shadow: 0 12px 40px -22px rgba(157, 92, 255, 0.55);
 }
 
 .btn {
@@ -82,14 +82,14 @@ body {
 }
 .btn-primary {
   background: var(--color-coral);
-  color: #03130c;
+  color: #fff;
 }
 .btn-primary:hover:not(:disabled) {
   background: var(--color-coral-soft);
 }
 .btn-coral {
   background: var(--color-coral);
-  color: #0b0b12;
+  color: #fff;
 }
 .btn-coral:hover:not(:disabled) {
   background: var(--color-coral-soft);

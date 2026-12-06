@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <WalletProvider>
           {PREVIEW_MODE && (
-            <div className="bg-coral px-4 py-1.5 text-center text-xs font-semibold text-ink">
+            <div className="bg-coral px-4 py-1.5 text-center text-xs font-semibold text-white">
               Preview mode: sample tokens, no contract connected. Trading is disabled.
             </div>
           )}

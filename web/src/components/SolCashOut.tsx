@@ -126,7 +126,7 @@ export function SolCashOut() {
   }
 
   const tab = (s: Source, label: string) => (
-    <button key={s} className={`rounded-md px-3 py-1 text-xs font-semibold ${source === s ? "bg-coral text-ink" : "border border-line text-muted hover:text-white"}`} disabled={busy} onClick={() => { setSource(s); setAmount(""); }}>
+    <button key={s} className={`rounded-md px-3 py-1 text-xs font-semibold ${source === s ? "bg-coral text-white" : "border border-line text-muted hover:text-white"}`} disabled={busy} onClick={() => { setSource(s); setAmount(""); }}>
       {label}
     </button>
   );

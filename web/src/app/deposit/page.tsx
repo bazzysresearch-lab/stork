@@ -189,7 +189,7 @@ export default function DepositPage() {
           <ol className="mt-5 space-y-2 text-sm">
             {steps.map((s, i) => (
               <li key={i} className="flex items-center gap-3">
-                <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${s.state === "done" ? "bg-up text-ink" : s.state === "doing" ? "animate-pulse bg-coral text-ink" : "border border-line text-muted"}`}>
+                <span className={`grid h-5 w-5 place-items-center rounded-full text-[11px] font-bold ${s.state === "done" ? "bg-up text-ink" : s.state === "doing" ? "animate-pulse bg-coral text-white" : "border border-line text-muted"}`}>
                   {s.state === "done" ? "✓" : i + 1}
                 </span>
                 <span className={s.state === "todo" ? "text-muted" : ""}>{s.label}</span>
