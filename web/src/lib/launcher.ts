@@ -57,7 +57,7 @@ export type Result =
 // ---------------------------------------------------------------------------------------------
 
 export function launcherEnabled(): boolean {
-  return process.env.LAUNCHER_ENABLED === "1" && !!process.env.LAUNCHER_STARK_ADDRESS && !!process.env.LAUNCHER_STARK_KEY && !!process.env.LAUNCHER_SOL_SECRET && !!process.env.BLOB_READ_WRITE_TOKEN;
+  return process.env.LAUNCHER_ENABLED === "1" && !!process.env.LAUNCHER_STARK_ADDRESS && !!process.env.LAUNCHER_STARK_KEY && !!process.env.LAUNCHER_SOL_SECRET && (!!process.env.BLOB_READ_WRITE_TOKEN || !!process.env.LAUNCHER_STATE_DIR);
 }
 
 function orderSecret(): Buffer {
@@ -188,7 +188,24 @@ export async function createOrder(p: { name: string; symbol: string; metadataUri
 const lockPath = (sig: string) => `launcher/${NETWORK}/sigs/${sig}.lock`;
 const resultPath = (sig: string) => `launcher/${NETWORK}/sigs/${sig}.json`;
 
+// for running the launcher outside Vercel (tests on a PC): plain files instead of Blob
+async function localStore() {
+  const dir = process.env.LAUNCHER_STATE_DIR;
+  if (!dir) return null;
+  const fs = await import("node:fs/promises");
+  const path = await import("node:path");
+  const file = (p: string) => path.join(dir, p.replace(/\//g, "_"));
+  await fs.mkdir(dir, { recursive: true });
+  return {
+    create: async (p: string, body: string) => fs.writeFile(file(p), body, { flag: "wx" }).then(() => true, () => false),
+    write: async (p: string, body: string) => fs.writeFile(file(p), body),
+    read: async (p: string) => fs.readFile(file(p), "utf8").then((x) => x, () => null),
+  };
+}
+
 async function claimPayment(sig: string, orderId: string): Promise<boolean> {
+  const local = await localStore();
+  if (local) return local.create(lockPath(sig), JSON.stringify({ orderId, at: Date.now() }));
   try {
     await put(lockPath(sig), JSON.stringify({ orderId, at: Date.now() }), { access: "public", addRandomSuffix: false, allowOverwrite: false, contentType: "application/json" });
     return true;
@@ -198,6 +215,11 @@ async function claimPayment(sig: string, orderId: string): Promise<boolean> {
 }
 
 export async function readResult(sig: string): Promise<Result | null> {
+  const local = await localStore();
+  if (local) {
+    const t = await local.read(resultPath(sig));
+    return t ? (JSON.parse(t) as Result) : null;
+  }
   try {
     const r = await get(resultPath(sig), { access: "public", useCache: false });
     if (!r) return null;
@@ -208,6 +230,8 @@ export async function readResult(sig: string): Promise<Result | null> {
 }
 
 async function writeResult(sig: string, r: Result) {
+  const local = await localStore();
+  if (local) return void (await local.write(resultPath(sig), JSON.stringify(r)));
   await put(resultPath(sig), JSON.stringify(r), { access: "public", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
 }
 
