@@ -26,7 +26,7 @@ export default function QuoteTokensPage() {
       <div className="card mt-6 overflow-hidden">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wider text-muted">
-            <tr><th className="px-5 py-3">Token</th><th className="px-3 py-3">Contract</th><th className="px-3 py-3 text-right">Starting market cap</th><th className="px-5 py-3 text-right">Graduates at</th></tr>
+            <tr><th className="px-5 py-3">Token</th><th className="px-3 py-3">Contract</th><th className="px-5 py-3 text-right">Starting market cap</th></tr>
           </thead>
           <tbody>
             {(quotes.data ?? []).map((q) => {
@@ -35,12 +35,11 @@ export default function QuoteTokensPage() {
                 <tr key={q.address} className="border-t border-line/60">
                   <td className="px-5 py-3"><span className="flex items-center gap-2 font-bold"><span className="h-2.5 w-2.5 rounded-full" style={{ background: q.meta.color }} />{q.meta.symbol}<span className="font-normal text-muted">{q.meta.name}</span></span></td>
                   <td className="num px-3 py-3"><a className="hover:text-coral" href={`${EXPLORER}/contract/${q.address}`} target="_blank" rel="noreferrer">{shortAddress(q.address)}</a></td>
-                  <td className="num px-3 py-3 text-right">{compact(start)} {q.meta.symbol}</td>
-                  <td className="num px-5 py-3 text-right">≈ {compact(start * 14.7)} {q.meta.symbol}</td>
+                  <td className="num px-5 py-3 text-right">{compact(start)} {q.meta.symbol}</td>
                 </tr>
               );
             })}
-            {quotes.loading && <tr><td colSpan={4} className="px-5 py-8 text-center text-muted">Loading…</td></tr>}
+            {quotes.loading && <tr><td colSpan={3} className="px-5 py-8 text-center text-muted">Loading…</td></tr>}
           </tbody>
         </table>
       </div>
