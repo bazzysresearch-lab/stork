@@ -135,7 +135,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function metadataFor(i: number, origin: string): string {
   const c = AUTO_COINS[i];
-  return JSON.stringify({ image: `${origin}/pqc/${c.key}.png`, description: c.description, twitter: SOLARK_X, website: c.source });
+  const m: Record<string, string> = { image: `${origin}${c.image ?? `/pqc/${c.key}.png`}` };
+  if (c.description) m.description = c.description;
+  if (!c.noX) m.twitter = SOLARK_X;
+  if (!c.noSite) m.website = c.source;
+  return JSON.stringify(m);
 }
 
 type Receipt = { execution_status?: string; revert_reason?: string; events?: { from_address: string; keys: string[] }[] };
@@ -279,7 +283,7 @@ export async function status() {
     nextAt: s.nextAt ?? null,
     pending: s.pending ?? null,
     lastError: s.lastError ?? null,
-    coins: AUTO_COINS.map((c, i) => ({ ...c, image: `/pqc/${c.key}.png`, launched: s.launched.find((l) => l.i === i) ?? null })),
+    coins: AUTO_COINS.map((c, i) => ({ ...c, image: c.image ?? `/pqc/${c.key}.png`, launched: s.launched.find((l) => l.i === i) ?? null })),
   };
 }
 

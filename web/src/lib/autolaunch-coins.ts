@@ -2,7 +2,18 @@
 // Each coin links Solark's own X and the public news story its narrative comes from.
 // Order here is the launch order.
 
-export type AutoCoin = { key: string; name: string; symbol: string; description: string; source: string };
+export type AutoCoin = {
+  key: string;
+  name: string;
+  symbol: string;
+  description: string;
+  source: string;
+  /** image path on the site; default /pqc/<key>.png */
+  image?: string;
+  /** leave out the X link / the website link (not every launch fills every field) */
+  noX?: boolean;
+  noSite?: boolean;
+};
 
 export const SOLARK_X = "https://x.com/solarkdotfun";
 /** the batch the job runs now; the first batch (pqc-2026-12) is kept below as PQC_BATCH_1 for the record */
@@ -121,56 +132,62 @@ export const AUTO_COINS: AutoCoin[] = [
     key: "margin",
     name: "margin call szn",
     symbol: "MARGINSZN",
-    description:
-      "margin calls going out across the industry. collateral getting sold. call ur mom not ur lender",
+    description: "dont pick up the phone. lender calling. dont pick it up",
     source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+    image: "/c/margin.jpg",
+    noSite: true,
   },
   {
     key: "notsato",
-    name: "not satoshi",
+    name: "NOT satoshi",
     symbol: "NOTSATO",
-    description:
-      "old btc wallet moves, everyone screams, onchain sleuths say not satoshi. this coin is also not satoshi",
+    description: "",
     source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+    image: "/c/notsato.png",
+    noX: true,
   },
   {
     key: "hike",
     name: "hike anyway",
-    symbol: "HIKEANYWAY",
-    description:
-      "jobs report came in negative and the market still prices a rate hike. ok then",
+    symbol: "HIKEANYWY",
+    description: "jobs -6k\nfed: hike\nok",
     source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
+    image: "/c/hike.png",
   },
   {
     key: "sub1t",
     name: "lowercase trillion",
     symbol: "SUB1T",
-    description:
-      "btc fell out of the 1 trillion club for the first time since 2024. trillion is lowercase now",
+    description: "btc not in the trilion club anymore lol",
     source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+    image: "/c/sub1t.jpg",
+    noX: true,
+    noSite: true,
   },
   {
     key: "jic",
     name: "just in case",
     symbol: "JIC",
-    description:
-      "everyone bearish but keeping a little bag just in case. this is that bag",
+    description: "tiny bag. just in case. nfa",
     source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+    image: "/c/jic.png",
+    noSite: true,
   },
   {
     key: "exitdoor",
-    name: "exit door",
-    symbol: "EXITDOOR",
-    description:
-      "exchange inflows highest since the ftx days. everybody running for the same door",
+    name: "EXIT DOOR",
+    symbol: "EXITT",
+    description: "evryone at once lmao",
     source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+    image: "/c/exitdoor.jpg",
   },
   {
     key: "cpimorn",
     name: "cpi morning",
     symbol: "CPIMORN",
-    description:
-      "fed decision dec 9, cpi dec 10. wake up, check the chart, go back to bed",
+    description: "gm. check chart. back to bed",
     source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
+    image: "/c/cpimorn.jpg",
+    noX: true,
   },
 ];
