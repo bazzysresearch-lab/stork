@@ -39,7 +39,7 @@ function Row({ t, rank, px }: { t: TokenInfo; rank: number; px: number }) {
 
 const FLOW: [string, string, string][] = [
   ["Solana", "Buyer pays SOL in Phantom", "One normal Solana payment. No new wallet, no seed phrase."],
-  ["Crossing", "SOL becomes the coin's pair token", "A cross-chain swap lands it in the buyer's own Starknet account. About a minute."],
+  ["Crossing", "SOL crosses to Starknet", "The Hyperlane bridge lands it in the buyer's own Starknet account in seconds, then it is swapped to the coin's pair token."],
   ["Starknet", "The buy settles on your curve", "Approved in Phantom. Gas comes out of the same funds."],
 ];
 

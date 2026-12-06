@@ -114,3 +114,8 @@ export const GAS_TOKEN_MAX = BigInt(process.env.NEXT_PUBLIC_GAS_TOKEN_MAX || (GA
 export const SOLANA_EXPLORER_CLUSTER = NETWORK === "mainnet" ? "" : "?cluster=devnet";
 /** Solana RPC for the deposit page. The public one is rate limited; set a dedicated node for real use. */
 export const SOLANA_RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || (NETWORK === "mainnet" ? "https://api.mainnet-beta.solana.com" : "https://api.devnet.solana.com");
+
+/** Hyperlane's SOL on Starknet (9 decimals): what SOL sent over the Hyperlane bridge arrives as. Mainnet only. */
+export const SOL_TOKEN = "0x1e70aedffd376afe33cebdf51ed5365131dccb2a5b2cb36d02b785442912b9b";
+/** AVNU's swap service: finds the best route between two Starknet tokens. Mainnet only. */
+export const AVNU_API = "https://starknet.api.avnu.fi";

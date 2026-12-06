@@ -2,7 +2,7 @@
 // The Solana key signs a short text message; a Starknet account contract checks that Ed25519
 // signature on chain. The site never sees a key. AnyStark is unaudited: testnet only for now.
 import { CallData, hash, stark, type Account, type Call } from "starknet";
-import { GAS_MODE, GAS_TOKEN, NETWORK, RPC_URL, STRK, USDC, normalizeAddress } from "./config";
+import { GAS_MODE, GAS_TOKEN, NETWORK, RPC_URL, SOL_TOKEN, STRK, USDC, normalizeAddress } from "./config";
 
 export type PhantomSession = {
   account: Account;
@@ -80,6 +80,8 @@ const GAS_HEADROOM = 3n;
 export const GAS_TOKENS = [
   { token: normalizeAddress(USDC), max: 2_000_000n, reserve: 400_000n },
   { token: normalizeAddress(STRK), max: 30n * 10n ** 18n, reserve: 4n * 10n ** 18n },
+  // bridged SOL, so a buyer who arrives with nothing but SOL can pay gas from it (mainnet gas service lists it)
+  ...(NETWORK === "mainnet" ? [{ token: normalizeAddress(SOL_TOKEN), max: 30_000_000n, reserve: 5_000_000n }] : []),
 ];
 
 /** How much of `token` to keep back for gas when a Phantom account spends its whole balance of it. */
