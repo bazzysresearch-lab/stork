@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { ImageUpload } from "@/components/ImageUpload";
 import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { useWallet } from "@/components/Wallet";
@@ -20,6 +21,7 @@ export default function LaunchPage() {
   const [symbol, setSymbol] = useState("");
   const [description, setDescription] = useState("");
   const [image, setImage] = useState("");
+  const [uploading, setUploading] = useState(false);
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [website, setWebsite] = useState("");
@@ -44,7 +46,7 @@ export default function LaunchPage() {
   const maxPct = cfg ? Number(cfg.creatorMaxInitialBuyBps) / 100 : 5;
   const tooBig = !!preview && preview.pct > maxPct;
   const imageOk = image === "" || !!safeUrl(image);
-  const valid = name.trim().length >= 2 && name.length <= 32 && /^[A-Za-z0-9]{2,10}$/.test(symbol) && !!quote && !tooBig && imageOk;
+  const valid = name.trim().length >= 2 && name.length <= 32 && /^[A-Za-z0-9]{2,10}$/.test(symbol) && !!quote && !tooBig && imageOk && !uploading;
 
   async function submit() {
     if (!account || !address) return open();
@@ -101,9 +103,8 @@ export default function LaunchPage() {
             <textarea id="desc" className="input" rows={3} maxLength={280} placeholder="What is this coin about?" value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
           <div>
-            <label className="label" htmlFor="image">Image link (https or ipfs)</label>
-            <input id="image" className="input" placeholder="https://…/logo.png" value={image} onChange={(e) => setImage(e.target.value)} />
-            {!imageOk && <p className="mt-1 text-sm text-down">Use an https:// or ipfs:// link.</p>}
+            <label className="label" htmlFor="image">Coin image</label>
+            <ImageUpload value={image} onChange={setImage} onBusy={setUploading} />
           </div>
 
           <fieldset>
