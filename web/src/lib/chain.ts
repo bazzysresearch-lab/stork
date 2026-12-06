@@ -14,10 +14,11 @@ import {
 import { PREVIEW_CONFIG, PREVIEW_QUOTES, previewToken, previewTokens, previewTrades } from "./preview";
 import type { CurveState, LaunchpadConfig, QuoteToken, TokenInfo, TokenMeta, Trade } from "./types";
 import { poolKeyOf, virtualReserves, type PoolKey } from "./ekubo";
+import { patientFetch } from "./patientFetch";
 
 export type { PoolKey };
 
-export const provider = new RpcProvider({ nodeUrl: RPC_URL });
+export const provider = new RpcProvider({ nodeUrl: RPC_URL, baseFetch: patientFetch });
 
 export { launchpadAbi };
 

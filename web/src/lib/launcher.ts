@@ -6,11 +6,12 @@
 // (STRK) pays the launch fee, the first buy and gas. If anything fails before the coin exists,
 // the SOL goes straight back to the sender.
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-import { Account, CallData, cairo, type Call } from "starknet";
+import { Account, CallData, RpcProvider, cairo, type Call } from "starknet";
 import { get, put } from "@vercel/blob";
 import { balanceOf, getConfig, getQuoteTokens, provider } from "./chain";
-import { AVNU_API, LAUNCHPAD_ADDRESS, NETWORK, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
+import { AVNU_API, LAUNCHPAD_ADDRESS, NETWORK, RPC_URL, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
 import { tokensOutForQuoteIn } from "./curve";
+import { patientFetch } from "./patientFetch";
 import { SOLANA_UPSTREAMS, fallbackFetch } from "./solrpc";
 import { createTokenCalls, txError } from "./tx";
 
@@ -51,7 +52,7 @@ export type Result =
   | { status: "processing"; at: number }
   | { status: "launched"; token: string; launchTx: string; handoverTx?: string; at: number }
   | { status: "refunded"; reason: string; refundSig: string; at: number }
-  | { status: "failed"; reason: string; at: number };
+  | { status: "failed"; reason: string; at: number; refundTo?: string; refundLamports?: string; refundSig?: string };
 
 // ---------------------------------------------------------------------------------------------
 // keys and settings
@@ -77,8 +78,10 @@ export async function depositAddress(): Promise<string> {
   return (await solKeypair()).publicKey.toBase58();
 }
 
+const launcherProvider = new RpcProvider({ nodeUrl: process.env.LAUNCHER_STARKNET_RPC || RPC_URL, baseFetch: patientFetch });
+
 function starkAccount() {
-  return new Account({ provider, address: process.env.LAUNCHER_STARK_ADDRESS!, signer: process.env.LAUNCHER_STARK_KEY! });
+  return new Account({ provider: launcherProvider, address: process.env.LAUNCHER_STARK_ADDRESS!, signer: process.env.LAUNCHER_STARK_KEY! });
 }
 
 async function solConnection() {
@@ -262,17 +265,39 @@ async function checkPayment(sig: string, order: Order, deposit: string): Promise
   return { ok: true, lamports: paid };
 }
 
-async function refund(to: string, lamports: bigint): Promise<string> {
-  const { PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } = await import("@solana/web3.js");
+/**
+ * Sends SOL back. Submits once, records the signature through onSent before waiting, and confirms
+ * by polling (no websocket, which serverless functions often cannot hold open).
+ */
+async function refund(to: string, lamports: bigint, onSent?: (sig: string) => Promise<void>): Promise<string> {
+  const { PublicKey, SystemProgram, Transaction } = await import("@solana/web3.js");
   const kp = await solKeypair();
   const conn = await solConnection();
-  // the launcher pays the 5000-lamport network fee itself
-  // never more than the wallet can send after its own network fee
+  // never more than the wallet can send after its own 5000-lamport network fee
   const balance = BigInt(await conn.getBalance(kp.publicKey, "confirmed"));
   const send = lamports < balance - 5000n ? lamports : balance - 5000n;
   if (send <= 0n) throw new Error("refund wallet empty");
   const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: kp.publicKey, toPubkey: new PublicKey(to), lamports: send }));
-  return sendAndConfirmTransaction(conn, tx, [kp], { commitment: "confirmed" });
+  const { blockhash } = await conn.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.feePayer = kp.publicKey;
+  tx.sign(kp);
+  const sig = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: "confirmed" });
+  await onSent?.(sig);
+  for (let i = 0; i < 30; i++) {
+    const st = (await conn.getSignatureStatuses([sig])).value[0];
+    if (st?.err) throw new Error("refund transaction failed");
+    if (st && (st.confirmationStatus === "confirmed" || st.confirmationStatus === "finalized")) return sig;
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  return sig;
+}
+
+async function refundStatus(sig: string): Promise<"ok" | "failed" | "unknown"> {
+  const conn = await solConnection();
+  const st = (await conn.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
+  if (!st) return "unknown";
+  return st.err ? "failed" : "ok";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -340,8 +365,8 @@ async function launch(order: Order): Promise<{ token: string; launchTx: string }
       creationFeeAmount: cfg.creationFeeAmount,
     }),
   );
-  const { transaction_hash } = await acct.execute(calls);
-  const receipt = (await provider.waitForTransaction(transaction_hash, { retryInterval: 1000 })) as unknown as Receipt;
+  const { transaction_hash } = await acct.execute(calls, { tip: 0n });
+  const receipt = (await launcherProvider.waitForTransaction(transaction_hash, { retryInterval: 1500 })) as unknown as Receipt;
   if (receipt.execution_status === "REVERTED") throw new Error("launch reverted: " + (receipt.revert_reason ?? "").slice(0, 200));
   const ev = receipt.events?.find((e) => BigInt(e.from_address) === BigInt(LAUNCHPAD_ADDRESS) && e.keys.length === 4);
   if (!ev) throw new Error("launch event not found");
@@ -354,8 +379,8 @@ async function handover(token: string, user: string): Promise<string> {
   const coins = await balanceOf(token, acct.address);
   const calls: Call[] = [{ contractAddress: LAUNCHPAD_ADDRESS, entrypoint: "transfer_creator", calldata: CallData.compile({ token, new_creator: user }) }];
   if (coins > 0n) calls.push({ contractAddress: token, entrypoint: "transfer", calldata: CallData.compile({ recipient: user, amount: cairo.uint256(coins) }) });
-  const { transaction_hash } = await acct.execute(calls);
-  const receipt = (await provider.waitForTransaction(transaction_hash, { retryInterval: 1000 })) as unknown as Receipt;
+  const { transaction_hash } = await acct.execute(calls, { tip: 0n });
+  const receipt = (await launcherProvider.waitForTransaction(transaction_hash, { retryInterval: 1500 })) as unknown as Receipt;
   if (receipt.execution_status === "REVERTED") throw new Error("handover reverted");
   return transaction_hash;
 }
@@ -380,6 +405,25 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
       return prev;
     }
   }
+  // a refund that did not go through earlier: try again, never twice for the same payment
+  if (prev?.status === "failed" && prev.refundTo && prev.refundLamports) {
+    const st = prev.refundSig ? await refundStatus(prev.refundSig).catch(() => "unknown" as const) : "unknown";
+    if (st === "unknown" && prev.refundSig && Date.now() - prev.at < 120_000) return { ...prev, retry: true };
+    if (st === "ok" && prev.refundSig) {
+      const r: Result = { status: "refunded", reason: prev.reason, refundSig: prev.refundSig, at: Date.now() };
+      await writeResult(sig, r);
+      return r;
+    }
+    try {
+      const refundSig = await refund(prev.refundTo, BigInt(prev.refundLamports), (s2) => writeResult(sig, { ...prev, refundSig: s2 }));
+      const r: Result = { status: "refunded", reason: prev.reason, refundSig, at: Date.now() };
+      await writeResult(sig, r);
+      return r;
+    } catch (e) {
+      console.error("launcher refund retry failed", sig, e);
+      return { ...prev, retry: true };
+    }
+  }
   if (prev) return prev;
 
   const deposit = await depositAddress();
@@ -399,16 +443,20 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
     if (Date.now() > order.exp + 60_000) throw new Error("price expired");
     launched = await launch(order);
   } catch (e) {
+    console.error("launcher launch failed", sig, e);
     const reason = txError(e).slice(0, 160);
+    const pending: Result = { status: "failed", reason: `${reason}. Refund in progress.`, at: Date.now(), refundTo: order.solana, refundLamports: paid.lamports.toString() };
+    await writeResult(sig, pending);
     try {
-      const refundSig = await refund(order.solana, paid.lamports);
+      const refundSig = await refund(order.solana, paid.lamports, (s2) => writeResult(sig, { ...pending, refundSig: s2 }));
       const r: Result = { status: "refunded", reason, refundSig, at: Date.now() };
       await writeResult(sig, r);
       return r;
-    } catch {
-      const r: Result = { status: "failed", reason: `${reason}. The automatic refund also failed; Solark will refund this payment by hand.`, at: Date.now() };
+    } catch (e2) {
+      console.error("launcher refund failed", sig, e2);
+      const r: Result = { ...pending, reason: `${reason}. The refund did not go through yet; it is retried automatically.` };
       await writeResult(sig, r);
-      return r;
+      return { ...r, retry: true };
     }
   }
   let r: Result = { status: "launched", ...launched, at: Date.now() };
