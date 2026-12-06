@@ -1,4 +1,4 @@
-use core::num::traits::Zero;
+use core::num::traits::{Sqrt, Zero};
 use ekubo::interfaces::core::{ICoreDispatcher, ICoreDispatcherTrait};
 use ekubo::math::ticks::{max_sqrt_ratio, min_sqrt_ratio};
 use ekubo::types::i129::i129;
@@ -633,4 +633,73 @@ fn test_cannot_allowlist_ekubo_core() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, OWNER());
     s.launchpad.set_transfer_allowed(s.core.contract_address, true);
+}
+
+// ------------------------------------------------------------------------------------------
+// quote tokens with few decimals (BTC-style 8, stablecoin-style 6)
+// ------------------------------------------------------------------------------------------
+
+fn graduate_with_small_unit_quote(virtual_quote: u256) {
+    let s = setup();
+    let quote = deploy_mock("Small Units", "SMALL");
+    start_cheat_caller_address(s.launchpad.contract_address, OWNER());
+    s.launchpad.set_quote_config(quote, true, virtual_quote);
+    stop_cheat_caller_address(s.launchpad.contract_address);
+    let big = virtual_quote * 1000;
+    mint(quote, ALICE(), big);
+    approve(quote, ALICE(), s.launchpad.contract_address, big);
+
+    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
+    let token = s.launchpad.create_token("Small", "SML", "", quote, 0, 0);
+    stop_cheat_caller_address(s.launchpad.contract_address);
+
+    // a tiny buy and full sell must not profit
+    let before = balance(quote, ALICE());
+    let got = buy_as(s, ALICE(), token, virtual_quote / 10_000);
+    assert(got > 0, 'tiny buy gives tokens');
+    sell_as(s, ALICE(), token, got);
+    assert(balance(quote, ALICE()) <= before, 'no free money');
+
+    after_snipe_window();
+    let mut guard: u32 = 0;
+    while s.launchpad.get_curve(token).state == STATE_TRADING && guard < 100 {
+        buy_as(s, ALICE(), token, virtual_quote / 2);
+        guard += 1;
+    }
+    let c = s.launchpad.get_curve(token);
+    assert(c.state == STATE_COMPLETE, 'complete');
+    assert(c.real_quote > virtual_quote * 28 / 10, 'raised low');
+    assert(c.real_quote < virtual_quote * 29 / 10, 'raised high');
+
+    s.launchpad.graduate(token);
+    let pool_key = s.launchpad.get_pool_key(token);
+    assert(s.core.get_pool_liquidity(pool_key) > 0, 'pool has liquidity');
+
+    let sr = s.core.get_pool_price(pool_key).sqrt_ratio;
+    let expected = if pool_key.token0 == token {
+        (c.quote_reserve * 0x100000000000000000000000000000000 / c.token_reserve)
+    } else {
+        (c.token_reserve * 0x100000000000000000000000000000000 / c.quote_reserve)
+    };
+    // compare sqrt prices: sr^2 / 2^128 vs expected, done as sr vs sqrt(expected) * 2^64
+    let expected_sr: u256 = expected.sqrt().into() * 0x10000000000000000;
+    let diff = if sr > expected_sr {
+        sr - expected_sr
+    } else {
+        expected_sr - sr
+    };
+    // sqrt price within 0.1% (so price within 0.2%)
+    assert(diff * 1000 <= expected_sr, 'pool price off');
+}
+
+#[test]
+fn test_graduates_with_8_decimal_quote() {
+    // 0.136 BTC with 8 decimals
+    graduate_with_small_unit_quote(13_600_000);
+}
+
+#[test]
+fn test_graduates_with_6_decimal_quote() {
+    // 5,900 USDC with 6 decimals
+    graduate_with_small_unit_quote(5_900_000_000);
 }

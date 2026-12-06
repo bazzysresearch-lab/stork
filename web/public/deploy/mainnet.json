@@ -1,0 +1,53 @@
+{
+  "network": "mainnet",
+  "rpcUrl": "https://api.zan.top/public/starknet-mainnet/rpc/v0_10",
+  "accountClassHash": "0x05b4b537eaa2399e3aa99c4e2e0208ebd6c71bc1467938cd52c798c601e43564",
+  "ekuboCore": "0x00000005dd3D2F4429AF886cD1a3b08289DBcEa99A294197E9eB43b0e0325b4b",
+  "privacyPool": "0x040337b1af3c663e86e333bab5a4b28da8d4652a15a69beee2b677776ffe812a",
+  "creationFee": {
+    "token": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+    "amount": "25000000000000000000"
+  },
+  "quoteTokens": [
+    {
+      "symbol": "STRK",
+      "address": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
+      "virtualQuoteReserve": "90000000000000000000000"
+    },
+    {
+      "symbol": "ETH",
+      "address": "0x049d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7",
+      "virtualQuoteReserve": "4400000000000000000"
+    },
+    {
+      "symbol": "USDC",
+      "address": "0x033068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb",
+      "virtualQuoteReserve": "5900000000"
+    },
+    {
+      "symbol": "USDT",
+      "address": "0x068f5c6a61780768455de69077e07e89787839bf8166decfbf92b645209c0fb8",
+      "virtualQuoteReserve": "5900000000"
+    },
+    {
+      "symbol": "strkBTC",
+      "address": "0x0787150e306e6eae6e3f79dea881770e8bbff2c1b8eb490f969669ee945b3135",
+      "virtualQuoteReserve": "13600000"
+    },
+    {
+      "symbol": "WBTC",
+      "address": "0x03fe2b97c1fd336e750087d68b9b867997fd64a2661ff3ca5a7c771641e8e7ac",
+      "virtualQuoteReserve": "13600000"
+    },
+    {
+      "symbol": "wstETH",
+      "address": "0x0057912720381af14b0e5c87aa4718ed5e527eab60b3801ebf702ab09139e38b",
+      "virtualQuoteReserve": "3500000000000000000"
+    },
+    {
+      "symbol": "EKUBO",
+      "address": "0x075afe6402ad5a5c20dd25e10ec3b3986acaa647b77e4ae24b0cbc9a54a27a87",
+      "virtualQuoteReserve": "4600000000000000000000"
+    }
+  ]
+}

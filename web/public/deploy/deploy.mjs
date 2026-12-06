@@ -133,7 +133,7 @@ async function cmdDeploy() {
     const p = (g) => BigInt(g?.price_in_fri ?? 0) * 3n;
     const resourceBounds = {
       l1_gas: { max_amount: 0n, max_price_per_unit: p(blk.l1_gas_price) },
-      l2_gas: { max_amount: 0x2540be400n, max_price_per_unit: p(blk.l2_gas_price) },
+      l2_gas: { max_amount: 1_200_000_000n, max_price_per_unit: p(blk.l2_gas_price) },
       l1_data_gas: { max_amount: 0x10000n, max_price_per_unit: p(blk.l1_data_gas_price) },
     };
     const res = await account.declareIfNot(await artifact(name), { resourceBounds, tip: 0n });

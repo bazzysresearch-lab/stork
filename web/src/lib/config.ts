@@ -33,6 +33,12 @@ export type QuoteMeta = { symbol: string; name: string; decimals: number; color:
 const MAINNET_QUOTES: Record<string, QuoteMeta> = {
   "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d": { symbol: "STRK", name: "Starknet", decimals: 18, color: "#EC796B" },
   "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7": { symbol: "ETH", name: "Ether", decimals: 18, color: "#8C9EFF" },
+  "0x33068f6539f8e6e6b131e6b2b814e6c34a5224bc66947c47dab9dfee93b35fb": { symbol: "USDC", name: "USD Coin", decimals: 6, color: "#2775CA" },
+  "0x68f5c6a61780768455de69077e07e89787839bf8166decfbf92b645209c0fb8": { symbol: "USDT", name: "Tether USD", decimals: 6, color: "#26A17B" },
+  "0x787150e306e6eae6e3f79dea881770e8bbff2c1b8eb490f969669ee945b3135": { symbol: "strkBTC", name: "strkBTC", decimals: 8, color: "#F7931A" },
+  "0x3fe2b97c1fd336e750087d68b9b867997fd64a2661ff3ca5a7c771641e8e7ac": { symbol: "WBTC", name: "Wrapped BTC", decimals: 8, color: "#F09242" },
+  "0x57912720381af14b0e5c87aa4718ed5e527eab60b3801ebf702ab09139e38b": { symbol: "wstETH", name: "Wrapped Staked Ether", decimals: 18, color: "#00A3FF" },
+  "0x75afe6402ad5a5c20dd25e10ec3b3986acaa647b77e4ae24b0cbc9a54a27a87": { symbol: "EKUBO", name: "Ekubo Protocol", decimals: 18, color: "#B36CFF" },
 };
 const SEPOLIA_QUOTES: Record<string, QuoteMeta> = {
   "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d": { symbol: "STRK", name: "Starknet", decimals: 18, color: "#EC796B" },
