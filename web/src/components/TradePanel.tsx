@@ -66,6 +66,10 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
     };
   }, [graduated, protectedOn, token.address, config.ekuboCore, tick]);
 
+  // launch tax window still open? (wall clock; the contract decides by block time)
+  const taxActive =
+    !graduated && token.launchTaxBps > Number(config.tradeFeeBps) && Date.now() / 1000 < token.launchedAt + token.launchTaxSecs + 5;
+
   const quote = useMemo(() => {
     const raw = parseUnits(amount || "0", side === "buy" ? qd : 18);
     if (raw <= 0n) return { raw, out: 0n, fee: 0n, capped: false };
@@ -78,7 +82,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
       return { raw, out: gross - fee, fee: side === "buy" ? raw / 100n : fee, capped: false };
     }
     if (side === "buy") {
-      const fee = feeOf(raw, config.tradeFeeBps);
+      const fee = feeOf(raw, taxActive ? BigInt(token.launchTaxBps) : config.tradeFeeBps);
       let out = tokensOutForQuoteIn(token.quoteReserve, token.tokenReserve, raw - fee);
       const remaining = CURVE_SUPPLY - token.tokensSold;
       const capped = out >= remaining;
@@ -88,7 +92,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
     const gross = quoteOutForTokensIn(token.quoteReserve, token.tokenReserve, raw);
     const fee = feeOf(gross, config.tradeFeeBps);
     return { raw, out: gross - fee, fee, capped: false };
-  }, [amount, side, token, config, qd, graduated, pool]);
+  }, [amount, side, token, config, qd, graduated, pool, taxActive]);
 
   const finish = useCallback(
     async (hash: string, done: string) => {
@@ -210,9 +214,14 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </div>
       </div>
 
+      {side === "buy" && taxActive && (
+        <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">
+          Launch tax is active: buys right now lose {token.launchTaxBps / 100}% to the tax. Wait until {token.launchTaxSecs} seconds after launch to pay the normal fee.
+        </p>
+      )}
       <dl className="mt-4 space-y-2 text-sm">
         <div className="flex justify-between"><dt className="text-muted">You receive (est.)</dt><dd className="num font-semibold">{formatUnits(quote.out, side === "buy" ? 18 : qd, 4)} {outSymbol}</dd></div>
-        <div className="flex justify-between"><dt className="text-muted">Fee ({graduated ? "1" : Number(config.tradeFeeBps) / 100}%)</dt><dd className="num">{formatUnits(quote.fee, qd, 6)} {token.quoteMeta.symbol}</dd></div>
+        <div className="flex justify-between"><dt className="text-muted">{side === "buy" && taxActive ? "Launch tax" : "Fee"} ({graduated ? "1" : side === "buy" && taxActive ? token.launchTaxBps / 100 : Number(config.tradeFeeBps) / 100}%)</dt><dd className="num">{formatUnits(quote.fee, qd, 6)} {token.quoteMeta.symbol}</dd></div>
         <div className="flex items-center justify-between">
           <dt className="text-muted">Max slippage</dt>
           <dd className="flex gap-1">

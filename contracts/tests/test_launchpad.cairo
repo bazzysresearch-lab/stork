@@ -118,7 +118,7 @@ fn launch(s: Setup, initial_buy: u256) -> ContractAddress {
     start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
     let token = s
         .launchpad
-        .create_token("Stork Test", "STT", "ipfs://meta", s.quote, initial_buy, 0, true);
+        .create_token("Stork Test", "STT", "ipfs://meta", s.quote, initial_buy, 0, true, 0, 0);
     stop_cheat_caller_address(s.launchpad.contract_address);
     token
 }
@@ -182,7 +182,7 @@ fn test_create_rejects_unlisted_quote() {
     let s = setup();
     let other = deploy_mock("Other", "OTH");
     start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    s.launchpad.create_token("X", "X", "", other, 0, 0, true);
+    s.launchpad.create_token("X", "X", "", other, 0, 0, true, 0, 0);
 }
 
 #[test]
@@ -274,7 +274,7 @@ fn test_snipe_cap_in_window() {
 fn test_no_snipe_cap_when_creator_opts_out() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s.launchpad.create_token("Open", "OPEN", "", s.quote, 0, 0, false);
+    let token = s.launchpad.create_token("Open", "OPEN", "", s.quote, 0, 0, false, 0, 0);
     stop_cheat_caller_address(s.launchpad.contract_address);
     assert(!s.launchpad.get_curve(token).buy_limit, 'limit off');
     let got = buy_as(s, ALICE(), token, 20_000 * E18);
@@ -286,7 +286,56 @@ fn test_no_snipe_cap_when_creator_opts_out() {
 fn test_creator_cap_stays_when_opted_out() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    s.launchpad.create_token("Open", "OPEN", "", s.quote, 20_000 * E18, 0, false);
+    s.launchpad.create_token("Open", "OPEN", "", s.quote, 20_000 * E18, 0, false, 0, 0);
+}
+
+fn launch_taxed(s: Setup, initial_buy: u256) -> ContractAddress {
+    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
+    let token = s
+        .launchpad
+        .create_token("Taxed", "TAX", "", s.quote, initial_buy, 0, true, 9900, 10);
+    stop_cheat_caller_address(s.launchpad.contract_address);
+    token
+}
+
+#[test]
+fn test_launch_tax_in_window_then_normal() {
+    let s = setup();
+    let token = launch_taxed(s, 0);
+    let c = s.launchpad.get_curve(token);
+    assert(c.launch_tax_bps == 9900 && c.launch_tax_secs == 10, 'stored');
+    // inside the window: 99% of the buy is taken as tax
+    let (out_taxed, fee_taxed, gross) = s.launchpad.quote_buy(token, 100 * E18);
+    assert(fee_taxed == 99 * E18 && gross == 100 * E18, 'quote shows the tax');
+    let fees_before = s.launchpad.get_creator_fees(CREATOR(), s.quote)
+        + s.launchpad.get_treasury_fees(s.quote);
+    let got = buy_as(s, ALICE(), token, 100 * E18);
+    assert(got == out_taxed, 'buy matches quote');
+    let fees_after = s.launchpad.get_creator_fees(CREATOR(), s.quote)
+        + s.launchpad.get_treasury_fees(s.quote);
+    assert(fees_after - fees_before == 99 * E18, 'tax goes to fees');
+    // after the window: normal 1% fee, so far more tokens for the same spend
+    start_cheat_block_timestamp_global(1_000_000 + 10);
+    let (_, fee_normal, _) = s.launchpad.quote_buy(token, 100 * E18);
+    assert(fee_normal == 1 * E18, 'normal fee after window');
+    let got_later = buy_as(s, BOB(), token, 100 * E18);
+    assert(got_later > got * 50, 'untaxed buy');
+}
+
+#[test]
+fn test_launch_tax_exempts_creator_initial_buy() {
+    let s = setup();
+    let token = launch_taxed(s, 100 * E18);
+    let plain = launch(s, 100 * E18);
+    assert(balance(token, CREATOR()) == balance(plain, CREATOR()), 'creator not taxed');
+}
+
+#[test]
+#[should_panic(expected: 'STORK: bad parameter')]
+fn test_launch_tax_is_capped() {
+    let s = setup();
+    start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
+    s.launchpad.create_token("X", "X", "", s.quote, 0, 0, true, 9901, 10);
 }
 
 #[test]
@@ -669,7 +718,7 @@ fn graduate_with_small_unit_quote(virtual_quote: u256) {
     approve(quote, ALICE(), s.launchpad.contract_address, big);
 
     start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s.launchpad.create_token("Small", "SML", "", quote, 0, 0, true);
+    let token = s.launchpad.create_token("Small", "SML", "", quote, 0, 0, true, 0, 0);
     stop_cheat_caller_address(s.launchpad.contract_address);
 
     // a tiny buy and full sell must not profit

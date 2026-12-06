@@ -35,6 +35,11 @@ pub struct Curve {
     /// True when the launch-window buy cap (anti-snipe) applies to this token. Chosen by the
     /// creator at launch and fixed afterwards.
     pub buy_limit: bool,
+    /// Launch tax (anti-snipe): buys in the first `launch_tax_secs` after launch pay
+    /// `launch_tax_bps` instead of the normal trade fee. The creator's buy inside the launch
+    /// transaction is exempt. Chosen by the creator at launch and fixed afterwards; 0 = none.
+    pub launch_tax_bps: u16,
+    pub launch_tax_secs: u64,
 }
 
 #[derive(Copy, Drop, Serde, PartialEq, Debug)]
@@ -60,6 +65,7 @@ pub trait IStorkLaunchpad<TState> {
     // ---- users ----
     /// Deploy a token and open its bonding curve against `quote`.
     /// If `initial_buy_quote` > 0 the creator buys first (approve quote + creation fee first).
+    /// `launch_tax_bps` / `launch_tax_secs` set an optional launch tax (see `Curve`).
     /// `buy_limit` = true caps each buy during the launch window (anti-snipe); false opts out.
     fn create_token(
         ref self: TState,
@@ -70,6 +76,8 @@ pub trait IStorkLaunchpad<TState> {
         initial_buy_quote: u256,
         min_tokens_out: u256,
         buy_limit: bool,
+        launch_tax_bps: u16,
+        launch_tax_secs: u64,
     ) -> ContractAddress;
     /// Buy with `quote_in` (gross, fee included). Any unneeded quote is not taken.
     fn buy(ref self: TState, token: ContractAddress, quote_in: u256, min_tokens_out: u256) -> u256;

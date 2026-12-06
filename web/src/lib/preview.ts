@@ -50,6 +50,8 @@ function buildToken(i: number): TokenInfo {
     tokensSold,
     launchedAt: now() - age * 60,
     buyLimit: i % 3 !== 1,
+    launchTaxBps: i % 4 === 0 ? 9900 : 0,
+    launchTaxSecs: i % 4 === 0 ? 10 : 0,
     state: progress >= 100 ? "graduated" : "trading",
   };
 }

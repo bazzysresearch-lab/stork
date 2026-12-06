@@ -25,6 +25,19 @@ export function BuyLimitBadge({ on, pct = 2 }: { on: boolean; pct?: number }) {
   );
 }
 
+/** Shows a coin's launch tax, if its creator set one. */
+export function LaunchTaxBadge({ bps, secs }: { bps: number; secs: number }) {
+  if (!bps || !secs) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-xs font-semibold text-muted"
+      title={`Buys in the first ${secs} seconds after launch pay a ${bps / 100}% tax instead of the normal fee. It is aimed at sniper bots and goes to the creator and Stork like other fees.`}
+    >
+      {bps / 100}% tax first {secs}s
+    </span>
+  );
+}
+
 export function TokenCard({ token }: { token: TokenInfo }) {
   const pct = progressPct(token);
   return (
@@ -43,6 +56,7 @@ export function TokenCard({ token }: { token: TokenInfo }) {
         <span className="flex flex-wrap items-center gap-1.5">
           <QuoteBadge symbol={token.quoteMeta.symbol} color={token.quoteMeta.color} />
           <BuyLimitBadge on={token.buyLimit} />
+          <LaunchTaxBadge bps={token.launchTaxBps} secs={token.launchTaxSecs} />
         </span>
         <span className="num font-semibold">
           {compact(marketCap(token))} <span className="text-muted">{token.quoteMeta.symbol} mcap</span>

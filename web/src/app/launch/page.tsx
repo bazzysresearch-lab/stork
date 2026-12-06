@@ -28,6 +28,9 @@ export default function LaunchPage() {
   const [quoteAddr, setQuoteAddr] = useState<string | null>(null);
   const [buy, setBuy] = useState("");
   const [buyLimit, setBuyLimit] = useState(true);
+  const [tax, setTax] = useState(false);
+  const [taxPct, setTaxPct] = useState(99);
+  const [taxSecs, setTaxSecs] = useState(10);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +91,8 @@ export default function LaunchPage() {
         quote: quote.address,
         initialBuy: preview.gross,
         buyLimit,
+        launchTaxBps: tax ? taxPct * 100 : 0,
+        launchTaxSecs: tax ? taxSecs : 0,
         minTokensOut: (preview.out * 97n) / 100n,
         creationFeeToken: cfg.creationFeeToken,
         creationFeeAmount: cfg.creationFeeAmount,
@@ -203,6 +208,29 @@ export default function LaunchPage() {
               <span className="mt-0.5 block">{buyLimit ? "Recommended. Your coin's card will show the limit as on." : "Off: anyone, including bots, can buy any size from the first block. Your coin's card will show the limit as off. This cannot be changed after launch."}</span>
             </span>
           </label>
+          <label className="mt-4 flex cursor-pointer items-start gap-3">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#EC796B]" checked={tax} onChange={(e) => setTax(e.target.checked)} />
+            <span>
+              <span className="font-semibold text-white">Add a launch tax against snipers</span>
+              <span className="mt-0.5 block">Buys in the first seconds pay a high tax instead of the 1% fee. Your own first buy is not taxed. The tax goes to you and Stork like other fees, and your coin&apos;s card shows it. This cannot be changed after launch.</span>
+            </span>
+          </label>
+          {tax && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="label">Tax</span>
+                <select className="input" value={taxPct} onChange={(e) => setTaxPct(Number(e.target.value))}>
+                  {[99, 90, 75, 50, 25].map((p) => <option key={p} value={p}>{p}%</option>)}
+                </select>
+              </label>
+              <label className="block">
+                <span className="label">For the first</span>
+                <select className="input" value={taxSecs} onChange={(e) => setTaxSecs(Number(e.target.value))}>
+                  {[10, 30, 60, 120, 300].map((s) => <option key={s} value={s}>{s} seconds</option>)}
+                </select>
+              </label>
+            </div>
+          )}
         </div>
       </aside>
     </div>

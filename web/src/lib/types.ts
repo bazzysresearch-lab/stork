@@ -26,6 +26,9 @@ export type TokenInfo = {
   launchedAt: number;
   /** True when the launch-window buy cap applies to this coin (creator's choice at launch). */
   buyLimit: boolean;
+  /** Launch tax: buys in the first launchTaxSecs after launch pay launchTaxBps instead of the trade fee. 0 = none. */
+  launchTaxBps: number;
+  launchTaxSecs: number;
   state: CurveState;
 };
 

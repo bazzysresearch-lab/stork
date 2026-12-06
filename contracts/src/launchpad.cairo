@@ -53,6 +53,9 @@ pub mod StorkLaunchpad {
 
     /// Hard caps the owner can never exceed.
     const MAX_TRADE_FEE_BPS: u256 = 300; // 3%
+    /// Launch tax limits: at most 99% and at most 10 minutes.
+    const MAX_LAUNCH_TAX_BPS: u16 = 9900;
+    const MAX_LAUNCH_TAX_SECS: u64 = 600;
     const MIN_VIRTUAL_QUOTE: u256 = 1_000_000; // guards against a zero/near-zero start price
 
     #[storage]
@@ -123,6 +126,8 @@ pub mod StorkLaunchpad {
         pub virtual_token_reserve: u256,
         pub timestamp: u64,
         pub buy_limit: bool,
+        pub launch_tax_bps: u16,
+        pub launch_tax_secs: u64,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -348,10 +353,24 @@ pub mod StorkLaunchpad {
         }
 
         /// Computes a buy. Returns (tokens_out, fee, gross_quote_used, completes_curve).
+        /// Fee rate for a buy right now: the coin's launch tax while its window is open (never
+        /// for the creator's buy inside the launch transaction), otherwise the trade fee.
+        fn buy_fee_bps(self: @ContractState, c: @Curve, is_creator_initial_buy: bool) -> u256 {
+            let base = self.trade_fee_bps.read();
+            if is_creator_initial_buy {
+                return base;
+            }
+            let tax: u256 = (*c.launch_tax_bps).into();
+            if tax > base && get_block_timestamp() < *c.launched_at + *c.launch_tax_secs {
+                tax
+            } else {
+                base
+            }
+        }
+
         fn compute_buy(
-            self: @ContractState, c: @Curve, quote_in: u256,
+            self: @ContractState, c: @Curve, quote_in: u256, fee_bps: u256,
         ) -> (u256, u256, u256, bool) {
-            let fee_bps = self.trade_fee_bps.read();
             let fee = curve::fee_of(quote_in, fee_bps);
             let net = quote_in - fee;
             let remaining = curve::CURVE_SUPPLY - *c.tokens_sold;
@@ -387,7 +406,8 @@ pub mod StorkLaunchpad {
             let mut c = self.read_curve(token);
             assert(c.state == STATE_TRADING, Errors::NOT_TRADING);
 
-            let (tokens_out, fee, gross, completes) = self.compute_buy(@c, quote_in);
+            let fee_bps = self.buy_fee_bps(@c, is_creator_initial_buy);
+            let (tokens_out, fee, gross, completes) = self.compute_buy(@c, quote_in, fee_bps);
             assert(tokens_out.is_non_zero(), Errors::ZERO_AMOUNT);
             assert(tokens_out >= min_tokens_out, Errors::SLIPPAGE);
 
@@ -551,8 +571,12 @@ pub mod StorkLaunchpad {
             initial_buy_quote: u256,
             min_tokens_out: u256,
             buy_limit: bool,
+            launch_tax_bps: u16,
+            launch_tax_secs: u64,
         ) -> ContractAddress {
             assert(!self.launches_paused.read(), Errors::LAUNCHES_PAUSED);
+            assert(launch_tax_bps <= MAX_LAUNCH_TAX_BPS, Errors::BAD_PARAM);
+            assert(launch_tax_secs <= MAX_LAUNCH_TAX_SECS, Errors::BAD_PARAM);
             let config = self.quote_configs.read(quote);
             assert(config.enabled, Errors::QUOTE_NOT_ALLOWED);
             let creator = get_caller_address();
@@ -598,6 +622,8 @@ pub mod StorkLaunchpad {
                         pool_fee: 0,
                         pool_tick_spacing: 0,
                         buy_limit,
+                        launch_tax_bps,
+                        launch_tax_secs,
                     },
                 );
             self.launches.push(token);
@@ -615,6 +641,8 @@ pub mod StorkLaunchpad {
                         virtual_token_reserve: curve::VIRTUAL_TOKEN_RESERVE,
                         timestamp: now,
                         buy_limit,
+                        launch_tax_bps,
+                        launch_tax_secs,
                     },
                 );
 
@@ -833,7 +861,8 @@ pub mod StorkLaunchpad {
             if c.state != STATE_TRADING || quote_in.is_zero() {
                 return (0, 0, 0);
             }
-            let (tokens_out, fee, gross, _) = self.compute_buy(@c, quote_in);
+            let fee_bps = self.buy_fee_bps(@c, false);
+            let (tokens_out, fee, gross, _) = self.compute_buy(@c, quote_in, fee_bps);
             (tokens_out, fee, gross)
         }
 

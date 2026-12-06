@@ -164,6 +164,8 @@ async function withCurve(l: Launched): Promise<TokenInfo> {
     tokensSold: BigInt(c.tokens_sold),
     launchedAt: Number(c.launched_at),
     buyLimit: Boolean(c.buy_limit),
+    launchTaxBps: Number(c.launch_tax_bps),
+    launchTaxSecs: Number(c.launch_tax_secs),
     state: STATES[Number(c.state)] ?? "trading",
   };
 }
