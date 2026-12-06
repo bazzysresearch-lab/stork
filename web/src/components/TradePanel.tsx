@@ -31,6 +31,12 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
   const [shielded, setShielded] = useState<Balances>(ZERO);
   const [pool, setPool] = useState<{ key: PoolKey; priceX128: bigint } | null>(null);
   const [tick, setTick] = useState(0);
+  // the "Sell" shortcut in the Buy with SOL box opens this panel on its Sell tab
+  useEffect(() => {
+    const onSell = () => { setSide("sell"); setAmount(""); setError(null); document.getElementById("trade-panel")?.scrollIntoView({ behavior: "smooth", block: "center" }); };
+    window.addEventListener("solark:sell", onSell);
+    return () => window.removeEventListener("solark:sell", onSell);
+  }, []);
   const qd = token.quoteMeta.decimals;
   const graduated = token.state === "graduated";
   const protectedOn = isProtected && canProtect;
@@ -199,7 +205,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
   }
 
   return (
-    <div className={`card p-5 ${protectedOn ? "border-violet/60" : ""}`}>
+    <div id="trade-panel" className={`card scroll-mt-24 p-5 ${protectedOn ? "border-violet/60" : ""}`}>
       {modeToggle}
       <div className="grid grid-cols-2 gap-1 rounded-full border border-line p-1" role="tablist">
         {(["buy", "sell"] as const).map((s) => (
@@ -248,6 +254,11 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </p>
       )}
       {quote.capped && <p className="mt-3 text-sm text-coral-soft">{protectedOn ? "This buy is larger than what is left on the curve. Lower the amount, or turn Protected off for the final buy." : "This buy completes the curve. You only pay for the tokens that are left."}</p>}
+      {kind === "solana" && side === "sell" && (
+        <p className="mt-3 rounded-2xl border border-line p-3 text-sm text-muted">
+          Selling pays you in {token.quoteMeta.symbol}, kept in your Solark account. <Link className="font-semibold text-coral hover:underline" href="/deposit">Cash out to SOL</Link>
+        </p>
+      )}
       {kind === "solana" && side === "buy" && !graduated && insufficient && (
         <p className="mt-3 rounded-2xl border border-line p-3 text-sm text-muted">
           {BigInt(token.quote) === BigInt(USDC) ? (

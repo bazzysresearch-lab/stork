@@ -16,7 +16,7 @@ const SLIPPAGE_PCT = 5n;
 /** kept in the Solana wallet for Solana's own fee and the small deposit Solana takes for the bridge message */
 const SOL_FEE_ROOM = 5_000_000n;
 /** bridged SOL kept in the Solark account to repay Starknet gas */
-const GAS_KEEP = gasReserve(SOL_TOKEN);
+const GAS_KEEP = gasReserve(SOL_TOKEN) || 1_500_000n;
 
 function estimate(token: TokenInfo, config: LaunchpadConfig, quoteIn: bigint) {
   const net = quoteIn - feeOf(quoteIn, config.tradeFeeBps);
@@ -186,7 +186,7 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
       <div className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full" style={{ background: "radial-gradient(closest-side, rgba(153,69,255,0.22), transparent)" }} />
       <div className="flex items-center justify-between">
         <p className="font-bold" style={{ fontFamily: "var(--font-display)" }}>Buy with SOL</p>
-        <span className="eyebrow">from Phantom</span>
+        <button className="rounded-full border border-line px-3 py-1 text-xs font-bold text-down hover:border-down" onClick={() => window.dispatchEvent(new Event("solark:sell"))}>Sell {token.symbol}</button>
       </div>
       <div className="mt-3 flex justify-between text-xs text-muted">
         <label htmlFor="sol-amount">You pay</label>
