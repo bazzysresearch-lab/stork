@@ -191,7 +191,7 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
       )}
       {done && <p className="mt-3 text-sm text-up">{done}</p>}
       {error && <p className="mt-3 rounded-lg border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
-      <p className="mt-3 text-xs text-muted">Two approvals in Phantom. The price can move while the SOL crosses; the buy allows {String(SLIPPAGE_PCT)}% and otherwise leaves the {sym} in your account. Swap by NEAR Intents, about 0.1% plus its market rate.</p>
+      <p className="mt-3 text-xs text-muted">Two approvals in Phantom. The price can move while the SOL crosses; the buy allows {String(SLIPPAGE_PCT)}% and otherwise leaves the {sym} in your account. Swap by NEAR Intents, which takes a small fee on top of its market rate.</p>
     </div>
   );
 }

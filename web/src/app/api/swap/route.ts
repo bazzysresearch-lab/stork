@@ -6,7 +6,7 @@ import { NETWORK } from "@/lib/config";
  * delivered to the recipient on the other chain, or refunded to the sender if it cannot fill.
  * Solark never holds the funds. The service only exists on mainnet.
  *
- * Kept on the server so an API token (ONECLICK_JWT, optional, removes the service's 0.1% fee)
+ * Kept on the server so an API token (ONECLICK_JWT, optional, lowers the service's fee)
  * never reaches the browser, and so the browser cannot pick arbitrary assets.
  */
 const API = "https://1click.chaindefuser.com/v0";
@@ -24,7 +24,10 @@ async function assets(): Promise<Asset[]> {
 }
 
 const isSol = (a: Asset) => a.blockchain === "sol" && a.symbol === "SOL" && !a.contractAddress;
+const STRK_ADDRESS = 0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938dn;
 function onStarknet(list: Asset[], token: string) {
+  // the service lists STRK as Starknet's native asset, without a contract address
+  if (BigInt(token) === STRK_ADDRESS) return list.find((a) => a.blockchain === "starknet" && a.symbol === "STRK" && !a.contractAddress);
   return list.find((a) => {
     if (a.blockchain !== "starknet" || !a.contractAddress) return false;
     try {
@@ -37,7 +40,7 @@ function onStarknet(list: Asset[], token: string) {
 
 function headers(): Record<string, string> {
   const h: Record<string, string> = { "content-type": "application/json" };
-  if (process.env.ONECLICK_JWT) h.authorization = `Bearer ${process.env.ONECLICK_JWT}`;
+  if (process.env.ONECLICK_JWT) h["x-api-key"] = process.env.ONECLICK_JWT;
   return h;
 }
 
@@ -47,6 +50,29 @@ export const dynamic = "force-dynamic";
 
 /** Which Starknet tokens can be reached from SOL: GET /api/swap?supported=1. Status: GET /api/swap?deposit=<address>. */
 export async function GET(req: Request) {
+  // Read-only health check: asks for a price for 0.1 SOL to STRK without creating anything.
+  if (new URL(req.url).searchParams.get("probe")) {
+    try {
+      const list = await assets();
+      const sol = list.find(isSol);
+      const strk = onStarknet(list, "0x" + STRK_ADDRESS.toString(16));
+      if (!sol || !strk) return Response.json({ ok: false, reason: "assets missing", sol: !!sol, strk: !!strk });
+      const res = await fetch(`${API}/quote`, {
+        method: "POST",
+        headers: headers(),
+        cache: "no-store",
+        body: JSON.stringify({
+          dry: true, swapType: "EXACT_INPUT", slippageTolerance: 100, originAsset: sol.assetId, depositType: "ORIGIN_CHAIN", destinationAsset: strk.assetId,
+          amount: "100000000", refundTo: "6sbzC1eH4FTujJXWj51eQe25cYvr4xfXbJ1vAj7j2k5J", refundType: "ORIGIN_CHAIN",
+          recipient: "0x078d90a43fca94d93dd061d54d7d0dc008a35bb00f3e05ee3c4e442e0b6ba73d", recipientType: "DESTINATION_CHAIN",
+          deadline: new Date(Date.now() + 30 * 60_000).toISOString(),
+        }),
+      });
+      return Response.json({ ok: res.ok, status: res.status, keyed: !!process.env.ONECLICK_JWT, body: await res.json().catch(() => null) });
+    } catch (e) {
+      return Response.json({ ok: false, reason: e instanceof Error ? e.message : "error" });
+    }
+  }
   if (NETWORK !== "mainnet") return fail("Paying with SOL only exists on mainnet. The testnet has no SOL swap route.", 503);
   const url = new URL(req.url);
   try {

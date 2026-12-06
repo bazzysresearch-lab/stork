@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { SolCashOut } from "@/components/SolCashOut";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, provider } from "@/lib/chain";
 import { loadBridge, waitForAttestation, type Bridge } from "@/lib/cctp";
@@ -147,7 +148,8 @@ export default function DepositPage() {
 
   return (
     <div className="mx-auto max-w-xl">
-      <h1 className="hero-title text-4xl">{isIn ? "Deposit from Solana" : "Cash out to Solana"}</h1>
+      <h1 className="hero-title text-4xl">{isIn ? "Add funds from Solana" : "Cash out to Solana"}</h1>
+      <p className="mt-2 text-sm text-coral">Paying with SOL needs no deposit: use Buy with SOL on any coin. This page moves USDC, and cashes STRK out to SOL.</p>
       <p className="mt-2 text-muted">
         USDC moves between your Solana wallet and your Solark balance on Starknet over Circle's own bridge. It is burned on one side and minted on the other, 1 to 1. Solark never holds it.
       </p>
@@ -199,6 +201,8 @@ export default function DepositPage() {
         {done && <p className="mt-4 text-sm text-up">{done} <Link className="underline" href="/">Find a coin</Link></p>}
         {error && <p className="mt-4 text-sm text-down">{error}</p>}
       </div>
+
+      <SolCashOut />
 
       {pending.length > 0 && (
         <div className="card mt-4 p-5">
