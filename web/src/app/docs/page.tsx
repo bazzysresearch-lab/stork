@@ -34,9 +34,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     title: "Fees and earnings",
     body: (
       <ul className="list-disc space-y-2 pl-5">
-        <li><b>Launch fee:</b> about $1.50, paid in STRK.</li>
+        <li><b>Launch fee:</b> 25 STRK.</li>
         <li><b>Trading fee:</b> 1% of each trade.</li>
-        <li>The fee is the Ekubo pool's fee. Ekubo keeps its protocol share first, then the rest is split half to the coin's creator, half to the Solark treasury.</li>
+        <li>The fee is the Ekubo pool's fee. Half goes to the coin's creator. Solark's half buys the same coin back on its pool and burns it, together with Solark's share of fees paid in the coin. This runs inside the launch contract when fees are collected, and anyone can trigger it with the Burn now button on a coin's page.</li>
         <li>Creators claim on the <Link className="text-coral underline" href="/profile">Profile</Link> page. Fees are paid partly in the quote token and partly in the coin itself.</li>
       </ul>
     ),

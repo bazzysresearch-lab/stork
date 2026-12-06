@@ -76,6 +76,10 @@ pub mod StorkLaunchpad {
         pool_lower: Map<ContractAddress, (u128, bool)>,
         pool_upper: Map<ContractAddress, (u128, bool)>,
         nonce: felt252,
+        /// treasury's share of trading fees buys back the coin and burns it
+        buyback_enabled: bool,
+        burned_total: Map<ContractAddress, u256>,
+        buyback_quote_total: Map<ContractAddress, u256>,
     }
 
     #[event]
@@ -90,6 +94,20 @@ pub mod StorkLaunchpad {
         TreasuryFeesWithdrawn: TreasuryFeesWithdrawn,
         CreatorTransferred: CreatorTransferred,
         QuoteConfigSet: QuoteConfigSet,
+        BuybackBurned: BuybackBurned,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct BuybackBurned {
+        #[key]
+        pub token: ContractAddress,
+        pub quote: ContractAddress,
+        /// treasury's share of the quote fees, spent buying the coin back
+        pub quote_spent: u256,
+        /// coins bought back with it
+        pub tokens_bought: u256,
+        /// coins burned: the ones bought back plus the treasury's share of coin-side fees
+        pub tokens_burned: u256,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -165,19 +183,19 @@ pub mod StorkLaunchpad {
     }
 
     pub mod Errors {
-        pub const LAUNCHES_PAUSED: felt252 = 'STORK: launches paused';
-        pub const QUOTE_NOT_ALLOWED: felt252 = 'STORK: quote not allowed';
-        pub const NOT_GRADUATED: felt252 = 'STORK: not graduated';
-        pub const UNKNOWN_TOKEN: felt252 = 'STORK: unknown token';
-        pub const ZERO_AMOUNT: felt252 = 'STORK: zero amount';
-        pub const SLIPPAGE: felt252 = 'STORK: slippage';
-        pub const CREATOR_CAP: felt252 = 'STORK: creator buy too large';
-        pub const TRANSFER_FAILED: felt252 = 'STORK: transfer failed';
-        pub const NOT_CREATOR: felt252 = 'STORK: not creator';
-        pub const BAD_PARAM: felt252 = 'STORK: bad parameter';
-        pub const PRICE_NOT_REACHED: felt252 = 'STORK: pool price not reached';
-        pub const ZERO_ADDRESS: felt252 = 'STORK: zero address';
-        pub const FRONT_RUN: felt252 = 'STORK: pool was front-run';
+        pub const LAUNCHES_PAUSED: felt252 = 'SOLARK: launches paused';
+        pub const QUOTE_NOT_ALLOWED: felt252 = 'SOLARK: quote not allowed';
+        pub const NOT_GRADUATED: felt252 = 'SOLARK: not graduated';
+        pub const UNKNOWN_TOKEN: felt252 = 'SOLARK: unknown token';
+        pub const ZERO_AMOUNT: felt252 = 'SOLARK: zero amount';
+        pub const SLIPPAGE: felt252 = 'SOLARK: slippage';
+        pub const CREATOR_CAP: felt252 = 'SOLARK: creator buy too large';
+        pub const TRANSFER_FAILED: felt252 = 'SOLARK: transfer failed';
+        pub const NOT_CREATOR: felt252 = 'SOLARK: not creator';
+        pub const BAD_PARAM: felt252 = 'SOLARK: bad parameter';
+        pub const PRICE_NOT_REACHED: felt252 = 'SOLARK: pool price not reached';
+        pub const ZERO_ADDRESS: felt252 = 'SOLARK: zero address';
+        pub const FRONT_RUN: felt252 = 'SOLARK: pool was front-run';
     }
 
     #[derive(Copy, Drop, Serde)]
@@ -196,6 +214,9 @@ pub mod StorkLaunchpad {
     struct CollectData {
         pool_key: PoolKey,
         bounds: Bounds,
+        token_is_0: bool,
+        /// 0 = no buyback; otherwise the share of quote fees to swap back into the coin
+        buyback_share_bps: u256,
     }
 
     #[derive(Copy, Drop, Serde)]
@@ -238,6 +259,7 @@ pub mod StorkLaunchpad {
         self.creation_fee_token.write(creation_fee_token);
         self.creation_fee_amount.write(creation_fee_amount);
         self.creator_max_initial_buy_bps.write(500);
+        self.buyback_enabled.write(true);
     }
 
     // ------------------------------------------------------------------------------------------
@@ -264,7 +286,7 @@ pub mod StorkLaunchpad {
     }
 
     fn to_u128(x: u256) -> u128 {
-        x.try_into().expect('STORK: amount too large')
+        x.try_into().expect('SOLARK: amount too large')
     }
 
     /// Applies a core delta (positive = owed to core) to an available amount.
@@ -272,7 +294,7 @@ pub mod StorkLaunchpad {
         if delta.sign {
             available + delta.mag
         } else {
-            assert(available >= delta.mag, 'STORK: delta exceeds balance');
+            assert(available >= delta.mag, 'SOLARK: delta exceeds balance');
             available - delta.mag
         }
     }
@@ -474,9 +496,56 @@ pub mod StorkLaunchpad {
                 CallbackData::CollectFees(c) => {
                     let pool_key = c.pool_key;
                     let delta = core.collect_fees(pool_key, 0, c.bounds);
-                    handle_delta(core, pool_key.token0, delta.amount0, this);
-                    handle_delta(core, pool_key.token1, delta.amount1, this);
-                    Serde::serialize(@(delta.amount0.mag, delta.amount1.mag), ref output);
+                    let mut d0 = delta.amount0;
+                    let mut d1 = delta.amount1;
+                    let (fees0, fees1) = (delta.amount0.mag, delta.amount1.mag);
+                    let quote_fees: u128 = if c.token_is_0 {
+                        fees1
+                    } else {
+                        fees0
+                    };
+                    // buy the coin back with the treasury's share of the quote fees, in the
+                    // same lock, before anything leaves the pool
+                    let spend: u128 = if c.buyback_share_bps.is_zero() {
+                        0
+                    } else {
+                        let quote_u256: u256 = quote_fees.into();
+                        (quote_u256 * c.buyback_share_bps / curve::BPS).try_into().unwrap()
+                    };
+                    let mut bought: u128 = 0;
+                    let mut paid: u128 = 0;
+                    if spend > 0 {
+                        let is_token1 = c.token_is_0;
+                        let limit = if is_token1 {
+                            tick_to_sqrt_ratio(c.bounds.upper)
+                        } else {
+                            tick_to_sqrt_ratio(c.bounds.lower)
+                        };
+                        let s = core
+                            .swap(
+                                pool_key,
+                                SwapParameters {
+                                    amount: i129 { mag: spend, sign: false },
+                                    is_token1,
+                                    sqrt_ratio_limit: limit,
+                                    skip_ahead: 0,
+                                },
+                            );
+                        let (dt, dq) = if c.token_is_0 {
+                            (s.amount0, s.amount1)
+                        } else {
+                            (s.amount1, s.amount0)
+                        };
+                        assert(dt.sign || dt.mag == 0, Errors::FRONT_RUN);
+                        assert(!dq.sign && dq.mag <= spend, Errors::FRONT_RUN);
+                        bought = dt.mag;
+                        paid = dq.mag;
+                        d0 = d0 + s.amount0;
+                        d1 = d1 + s.amount1;
+                    }
+                    handle_delta(core, pool_key.token0, d0, this);
+                    handle_delta(core, pool_key.token1, d1, this);
+                    Serde::serialize(@(fees0, fees1, bought, paid), ref output);
                 },
             }
             let _ = id;
@@ -667,17 +736,64 @@ pub mod StorkLaunchpad {
             assert(c.state == STATE_GRADUATED, Errors::NOT_GRADUATED);
             let pool_key = self.pool_key_for(token, c.quote, c.pool_fee, c.pool_tick_spacing);
             let core = ICoreDispatcher { contract_address: self.ekubo_core.read() };
-            let (fees0, fees1): (u128, u128) = call_core_with_callback(
+            let token_is_0 = pool_key.token0 == token;
+            let buyback = self.buyback_enabled.read();
+            let creator_bps = self.creator_share_bps.read();
+            let buyback_share_bps = if buyback {
+                curve::BPS - creator_bps
+            } else {
+                0
+            };
+            let (fees0, fees1, bought, paid): (u128, u128, u128, u128) = call_core_with_callback(
                 core,
-                @CallbackData::CollectFees(CollectData { pool_key, bounds: self.bounds_of(token) }),
+                @CallbackData::CollectFees(
+                    CollectData {
+                        pool_key, bounds: self.bounds_of(token), token_is_0, buyback_share_bps,
+                    },
+                ),
             );
-            let (token_fees, quote_fees): (u256, u256) = if pool_key.token0 == token {
+            let (token_fees, quote_fees): (u256, u256) = if token_is_0 {
                 (fees0.into(), fees1.into())
             } else {
                 (fees1.into(), fees0.into())
             };
-            self.split_fee(c.creator, token, token_fees);
-            self.split_fee(c.creator, c.quote, quote_fees);
+            if buyback {
+                // creator keeps their share as before; the treasury's share is burned
+                let creator_token = token_fees * creator_bps / curve::BPS;
+                let creator_quote = quote_fees * creator_bps / curve::BPS;
+                let key_t = (c.creator, token);
+                let key_q = (c.creator, c.quote);
+                self.creator_fees.write(key_t, self.creator_fees.read(key_t) + creator_token);
+                self.creator_fees.write(key_q, self.creator_fees.read(key_q) + creator_quote);
+                // any rounding left from the swap stays with the treasury
+                let quote_left = quote_fees - creator_quote - paid.into();
+                if quote_left > 0 {
+                    self
+                        .treasury_fees
+                        .write(c.quote, self.treasury_fees.read(c.quote) + quote_left);
+                }
+                let burn: u256 = token_fees - creator_token + bought.into();
+                if burn > 0 {
+                    IStorkTokenDispatcher { contract_address: token }.burn(burn);
+                    self.burned_total.write(token, self.burned_total.read(token) + burn);
+                    self
+                        .buyback_quote_total
+                        .write(token, self.buyback_quote_total.read(token) + paid.into());
+                    self
+                        .emit(
+                            BuybackBurned {
+                                token,
+                                quote: c.quote,
+                                quote_spent: paid.into(),
+                                tokens_bought: bought.into(),
+                                tokens_burned: burn,
+                            },
+                        );
+                }
+            } else {
+                self.split_fee(c.creator, token, token_fees);
+                self.split_fee(c.creator, c.quote, quote_fees);
+            }
             self.emit(PoolFeesCollected { token, token_fees, quote_fees });
             (token_fees, quote_fees)
         }
@@ -824,6 +940,19 @@ pub mod StorkLaunchpad {
             self.ownable.assert_only_owner();
             self.creation_fee_token.write(fee_token);
             self.creation_fee_amount.write(amount);
+        }
+
+        fn set_buyback(ref self: ContractState, enabled: bool) {
+            self.ownable.assert_only_owner();
+            self.buyback_enabled.write(enabled);
+        }
+
+        fn get_buyback(self: @ContractState, token: ContractAddress) -> (bool, u256, u256) {
+            (
+                self.buyback_enabled.read(),
+                self.burned_total.read(token),
+                self.buyback_quote_total.read(token),
+            )
         }
 
         fn set_creator_share(ref self: ContractState, creator_share_bps: u256) {

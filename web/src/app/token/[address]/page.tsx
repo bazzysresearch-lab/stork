@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { use, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
+import { BurnCard } from "@/components/BurnCard";
 import { PriceChart } from "@/components/PriceChart";
 import { QuoteBadge } from "@/components/TokenCard";
 import { SolBuy } from "@/components/SolBuy";
@@ -105,6 +106,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
       <aside className="space-y-4">
         <SolBuy token={t} onDone={() => { token.reload(); }} />
         <TradePanel token={t} config={config.data} onDone={() => { token.reload(); }} />
+        <BurnCard token={t} />
         <div className="card p-5 text-sm">
           <h2 className="font-bold">Safety facts</h2>
           <ul className="mt-3 space-y-2 text-muted">

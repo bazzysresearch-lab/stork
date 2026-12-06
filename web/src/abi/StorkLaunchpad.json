@@ -584,6 +584,34 @@
       },
       {
         "type": "function",
+        "name": "set_buyback",
+        "inputs": [
+          {
+            "name": "enabled",
+            "type": "core::bool"
+          }
+        ],
+        "outputs": [],
+        "state_mutability": "external"
+      },
+      {
+        "type": "function",
+        "name": "get_buyback",
+        "inputs": [
+          {
+            "name": "token",
+            "type": "core::starknet::contract_address::ContractAddress"
+          }
+        ],
+        "outputs": [
+          {
+            "type": "(core::bool, core::integer::u256, core::integer::u256)"
+          }
+        ],
+        "state_mutability": "view"
+      },
+      {
+        "type": "function",
         "name": "set_creator_share",
         "inputs": [
           {
@@ -1010,6 +1038,38 @@
   },
   {
     "type": "event",
+    "name": "stork::launchpad::StorkLaunchpad::BuybackBurned",
+    "kind": "struct",
+    "members": [
+      {
+        "name": "token",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "key"
+      },
+      {
+        "name": "quote",
+        "type": "core::starknet::contract_address::ContractAddress",
+        "kind": "data"
+      },
+      {
+        "name": "quote_spent",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "tokens_bought",
+        "type": "core::integer::u256",
+        "kind": "data"
+      },
+      {
+        "name": "tokens_burned",
+        "type": "core::integer::u256",
+        "kind": "data"
+      }
+    ]
+  },
+  {
+    "type": "event",
     "name": "stork::launchpad::StorkLaunchpad::Event",
     "kind": "enum",
     "variants": [
@@ -1051,6 +1111,11 @@
       {
         "name": "QuoteConfigSet",
         "type": "stork::launchpad::StorkLaunchpad::QuoteConfigSet",
+        "kind": "nested"
+      },
+      {
+        "name": "BuybackBurned",
+        "type": "stork::launchpad::StorkLaunchpad::BuybackBurned",
         "kind": "nested"
       }
     ]

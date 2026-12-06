@@ -214,7 +214,7 @@ fn test_start_price_matches_config() {
 }
 
 #[test]
-#[should_panic(expected: 'STORK: quote not allowed')]
+#[should_panic(expected: 'SOLARK: quote not allowed')]
 fn test_create_rejects_unlisted_quote() {
     let s = setup();
     let other = deploy_mock("Other", "OTH");
@@ -222,7 +222,7 @@ fn test_create_rejects_unlisted_quote() {
 }
 
 #[test]
-#[should_panic(expected: 'STORK: launches paused')]
+#[should_panic(expected: 'SOLARK: launches paused')]
 fn test_create_when_paused() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, OWNER());
@@ -247,7 +247,7 @@ fn test_creator_initial_buy() {
 }
 
 #[test]
-#[should_panic(expected: 'STORK: creator buy too large')]
+#[should_panic(expected: 'SOLARK: creator buy too large')]
 fn test_creator_initial_buy_cap() {
     let s = setup();
     // far more than 5% of supply
@@ -255,7 +255,7 @@ fn test_creator_initial_buy_cap() {
 }
 
 #[test]
-#[should_panic(expected: 'STORK: slippage')]
+#[should_panic(expected: 'SOLARK: slippage')]
 fn test_creator_initial_buy_slippage() {
     let s = setup();
     launch_with(s, s.quote, 1_000 * E18, 900_000_000 * E18);
@@ -291,6 +291,10 @@ fn test_many_launches_both_token_orders() {
 #[test]
 fn test_buy_sell_on_ekubo_and_collect_fees() {
     let s = setup();
+    // this test checks the plain split; buyback is covered below
+    start_cheat_caller_address(s.launchpad.contract_address, OWNER());
+    s.launchpad.set_buyback(false);
+    stop_cheat_caller_address(s.launchpad.contract_address);
     let token = launch(s, 0);
     let pool_key = s.launchpad.get_pool_key(token);
     let sw = swapper(s);
@@ -365,7 +369,7 @@ fn test_only_owner_sets_quotes() {
 }
 
 #[test]
-#[should_panic(expected: 'STORK: bad parameter')]
+#[should_panic(expected: 'SOLARK: bad parameter')]
 fn test_creator_share_cap() {
     let s = setup();
     start_cheat_caller_address(s.launchpad.contract_address, OWNER());
@@ -512,4 +516,61 @@ fn test_launch_when_pool_preinitialized_high() {
 #[test]
 fn test_launch_when_pool_preinitialized_low() {
     launch_after_attacker_initialized(true);
+}
+
+
+#[test]
+fn test_buyback_and_burn() {
+    let s = setup();
+    let token = launch(s, 0);
+    let pool_key = s.launchpad.get_pool_key(token);
+    let sw = swapper(s);
+    let erc = IERC20Dispatcher { contract_address: token };
+
+    swap_as(sw, BOB(), pool_key, s.quote, 1_000_000_000_000_000_000_000);
+    let got = balance(token, BOB());
+    swap_as(sw, BOB(), pool_key, token, (got / 2).try_into().unwrap());
+
+    let supply_before = erc.total_supply();
+    let (on0, burned0, spent0) = s.launchpad.get_buyback(token);
+    assert(on0 && burned0 == 0 && spent0 == 0, 'buyback starts at zero');
+    let creator_q0 = s.launchpad.get_creator_fees(CREATOR(), s.quote);
+    let creator_t0 = s.launchpad.get_creator_fees(CREATOR(), token);
+    let treasury_q0 = s.launchpad.get_treasury_fees(s.quote);
+
+    // anyone can trigger it
+    cheat_caller_address(s.launchpad.contract_address, BOB(), CheatSpan::TargetCalls(1));
+    let (token_fees, quote_fees) = s.launchpad.collect_pool_fees(token);
+    assert(quote_fees > 0 && token_fees > 0, 'fees collected');
+
+    // creator keeps half of both sides
+    assert(s.launchpad.get_creator_fees(CREATOR(), s.quote) - creator_q0 == quote_fees / 2, 'creator quote half');
+    assert(s.launchpad.get_creator_fees(CREATOR(), token) - creator_t0 == token_fees / 2, 'creator token half');
+
+    // the treasury half bought the coin back and burned it, with the treasury's coin fees
+    let (on, burned, spent) = s.launchpad.get_buyback(token);
+    assert(on, 'still on');
+    let treasury_q = s.launchpad.get_treasury_fees(s.quote) - treasury_q0;
+    assert(spent + treasury_q == quote_fees - quote_fees / 2, 'quote half spent');
+    assert(spent > 0, 'something bought back');
+    assert(burned > token_fees - token_fees / 2, 'burned bought + fee coins');
+    assert(supply_before - erc.total_supply() == burned, 'supply went down');
+    // nothing burned is left sitting in the launchpad beyond the creator's share
+    assert(
+        balance(token, s.launchpad.contract_address) == s.launchpad.get_creator_fees(CREATOR(), token),
+        'only creator coins held',
+    );
+
+    // the buyback swap itself paid the 1% pool fee, so a second collect only finds that
+    let (t2, q2) = s.launchpad.collect_pool_fees(token);
+    assert(t2 == 0, 'no new coin fees');
+    assert(q2 <= spent / 50, 'only the buyback fee');
+}
+
+#[test]
+#[should_panic(expected: 'Caller is not the owner')]
+fn test_only_owner_sets_buyback() {
+    let s = setup();
+    start_cheat_caller_address(s.launchpad.contract_address, BOB());
+    s.launchpad.set_buyback(false);
 }

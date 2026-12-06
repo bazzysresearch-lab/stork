@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { BurnPanel } from "@/components/BurnPanel";
 import { BuySteps } from "@/components/BuySteps";
 import { TokenCard } from "@/components/TokenCard";
 import { listTokens } from "@/lib/chain";
@@ -50,6 +51,10 @@ export default function HomePage() {
 
       <div className="mt-16">
         <BuySteps />
+      </div>
+
+      <div className="mt-16">
+        <BurnPanel tokens={tokens.data ?? []} />
       </div>
 
       <section id="explore" className="mt-16 scroll-mt-28">

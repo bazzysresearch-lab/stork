@@ -110,6 +110,10 @@ pub trait IStorkLaunchpad<TState> {
     fn set_treasury(ref self: TState, treasury: ContractAddress);
     fn set_creation_fee(ref self: TState, fee_token: ContractAddress, amount: u256);
     /// Share of collected pool fees that goes to the coin's creator (the rest: treasury).
+    /// Owner: turn buyback and burn of the treasury's fee share on or off.
+    fn set_buyback(ref self: TState, enabled: bool);
+    /// (buyback on, coins burned so far, quote spent buying back) for a coin.
+    fn get_buyback(self: @TState, token: ContractAddress) -> (bool, u256, u256);
     fn set_creator_share(ref self: TState, creator_share_bps: u256);
     /// Largest share of the supply the creator may buy inside the launch transaction.
     fn set_creator_max_initial_buy(ref self: TState, creator_max_initial_buy_bps: u256);
