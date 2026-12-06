@@ -12,7 +12,7 @@ const out = path.join(here, "..", "public", "artifacts");
 fs.mkdirSync(out, { recursive: true });
 
 const manifest = {};
-for (const name of ["StorkToken", "StorkLaunchpad", "StorkCurveAnonymizer"]) {
+for (const name of ["StorkToken", "StorkLaunchpad"]) {
   const sierra = JSON.parse(fs.readFileSync(path.join(src, `stork_${name}.contract_class.json`), "utf8"));
   const casm = JSON.parse(fs.readFileSync(path.join(src, `stork_${name}.compiled_contract_class.json`), "utf8"));
   delete sierra.sierra_program_debug_info;

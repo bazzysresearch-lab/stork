@@ -49,10 +49,11 @@ function buildToken(i: number): TokenInfo {
     realQuote: quoteReserve - q.virtualQuote,
     tokensSold,
     launchedAt: now() - age * 60,
-    buyLimit: i % 3 !== 1,
-    launchTaxBps: i % 4 === 0 ? 9900 : 0,
-    launchTaxSecs: i % 4 === 0 ? 10 : 0,
-    state: progress >= 100 ? "graduated" : "trading",
+    buyLimit: false,
+    launchTaxBps: 0,
+    launchTaxSecs: 0,
+    state: "graduated",
+    poolKey: { token0: "0x1", token1: "0x2", fee: 3402823669209384634633746074317682114n, tickSpacing: 19802n, extension: "0x0" },
   };
 }
 

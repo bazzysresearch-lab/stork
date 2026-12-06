@@ -121,7 +121,7 @@ export default function ProfilePage() {
         </section>
         <aside className="card h-fit p-5">
           <h2 className="font-bold">Creator fees</h2>
-          <p className="mt-1 text-sm text-muted">You earn half of every trading fee on your coins, on the curve and on Ekubo after graduation.</p>
+          <p className="mt-1 text-sm text-muted">You earn half of the trading fees on your coins' Ekubo pools.</p>
           <dl className="mt-4 space-y-2 text-sm">
             {fees.map((f) => (
               <div key={f.token} className="flex justify-between">
@@ -131,9 +131,9 @@ export default function ProfilePage() {
             ))}
             {fees.length === 0 && <p className="text-muted">Nothing to claim yet.</p>}
           </dl>
-          {graduated.length > 0 && <p className="mt-3 text-xs text-muted">Claiming also collects any new fees from your graduated coins' Ekubo pools.</p>}
+          {graduated.length > 0 && <p className="mt-3 text-xs text-muted">Fees build up in each coin's Ekubo pool. Claiming collects them first, so press Claim even if the list looks empty.</p>}
           {error && <p className="mt-3 text-sm text-down">{error}</p>}
-          <button className="btn btn-coral mt-4 w-full" disabled={PREVIEW_MODE || busy || fees.length === 0} onClick={claim}>
+          <button className="btn btn-coral mt-4 w-full" disabled={PREVIEW_MODE || busy || (fees.length === 0 && graduated.length === 0)} onClick={claim}>
             {busy ? "Confirm in your wallet…" : "Claim all"}
           </button>
           {(legacy.data?.length ?? 0) > 0 && (

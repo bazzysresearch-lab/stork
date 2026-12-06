@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { PriceChart } from "@/components/PriceChart";
-import { BuyLimitBadge, LaunchTaxBadge, QuoteBadge } from "@/components/TokenCard";
+import { QuoteBadge } from "@/components/TokenCard";
 import { SolBuy } from "@/components/SolBuy";
 import { TradePanel } from "@/components/TradePanel";
 import { getConfig, getToken, getTrades } from "@/lib/chain";
@@ -38,7 +38,6 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
     );
   }
   const t = token.data;
-  const pct = progressPct(t);
   const sym = t.quoteMeta.symbol;
   const px = usdPrices[sym] ?? 0;
   const list = [...(trades.data ?? [])].reverse().slice(0, 50);
@@ -54,8 +53,6 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
               <h1 className="text-2xl font-extrabold tracking-tight">{t.name}</h1>
               <span className="num text-muted">${t.symbol}</span>
               <QuoteBadge symbol={sym} color={t.quoteMeta.color} />
-              <BuyLimitBadge on={t.buyLimit} />
-              <LaunchTaxBadge bps={t.launchTaxBps} secs={t.launchTaxSecs} />
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
               <CopyAddress address={t.address} />
@@ -71,7 +68,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <Stat k="Price" v={px ? usd(price(t) * px) : `${price(t).toPrecision(4)} ${sym}`} sub={px ? `${price(t).toPrecision(4)} ${sym}` : undefined} />
           <Stat k="Market cap" v={px ? usd(marketCap(t) * px) : `${compact(marketCap(t))} ${sym}`} sub={px ? `${compact(marketCap(t))} ${sym}` : undefined} />
-          <Stat k="In curve" v={px ? usd(toNumber(t.realQuote, t.quoteMeta.decimals) * px) : `${compact(toNumber(t.realQuote, t.quoteMeta.decimals))} ${sym}`} sub={px ? `${compact(toNumber(t.realQuote, t.quoteMeta.decimals))} ${sym}` : undefined} />
+          <Stat k="Liquidity" v="Locked" sub="on Ekubo, for good" />
           <Stat k="Trades" v={String(trades.data?.length ?? 0)} />
         </div>
 
@@ -106,27 +103,15 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
       </div>
 
       <aside className="space-y-4">
-        <SolBuy token={t} config={config.data} onDone={() => { token.reload(); }} />
+        <SolBuy token={t} onDone={() => { token.reload(); }} />
         <TradePanel token={t} config={config.data} onDone={() => { token.reload(); }} />
-        <div className="card p-5">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-bold">Bonding curve</h2>
-            <span className="num text-sm font-semibold">{pct.toFixed(1)}%</span>
-          </div>
-          <div className="progress mt-3" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${pct}%` }} /></div>
-          <p className="mt-3 text-sm text-muted">
-            {t.state === "graduated"
-              ? "This coin graduated. Its liquidity is locked on Ekubo and can never be withdrawn."
-              : `When the curve is fully sold, about ${compact(toNumber(t.virtualQuote, t.quoteMeta.decimals) * 2.83)} ${sym} and the reserved tokens move into an Ekubo pool and are locked for good.`}
-          </p>
-        </div>
         <div className="card p-5 text-sm">
           <h2 className="font-bold">Safety facts</h2>
           <ul className="mt-3 space-y-2 text-muted">
             <li>Fixed supply of 1,000,000,000. Nobody can mint more.</li>
             <li>No owner, no transfer tax, no blacklist.</li>
-            <li>No presale and no team allocation. The creator buys on the same curve as everyone.</li>
-            <li>Liquidity is locked forever after graduation.</li>
+            <li>No presale and no team allocation. The whole supply went into the pool at launch.</li>
+            <li>Liquidity is locked on Ekubo forever. Nobody can pull it.</li>
           </ul>
           <a className="mt-3 inline-block text-coral hover:underline" href={`${EXPLORER}/contract/${t.address}`} target="_blank" rel="noreferrer">View contract on Voyager</a>
         </div>

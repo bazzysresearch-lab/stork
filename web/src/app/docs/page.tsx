@@ -24,9 +24,8 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <ol className="list-decimal space-y-2 pl-5">
         <li><b>Create.</b> Pick a name, ticker, image and a quote token. One transaction deploys the coin with a fixed supply of 1,000,000,000.</li>
-        <li><b>Curve.</b> 793.1M tokens are sold on a bonding curve priced in the quote token. The price rises as people buy and falls as they sell back.</li>
-        <li><b>Graduate.</b> When the curve is sold out, the quote token it collected and the reserved tokens move into an Ekubo pool at the final curve price.</li>
-        <li><b>Locked.</b> That Ekubo position belongs to the Solark contract, which has no function to withdraw it. The coin then trades on Ekubo like any other.</li>
+        <li><b>Straight to Ekubo.</b> The same transaction puts the whole supply into an Ekubo pool at the starting price. There is no bonding curve and no waiting: the coin trades from the first second, and the price rises as people buy and falls as they sell.</li>
+        <li><b>Locked.</b> That Ekubo position belongs to the Solark contract, which has no function to withdraw it. Nobody can pull the liquidity, including the creator and Solark.</li>
       </ol>
     ),
   },
@@ -37,21 +36,20 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <ul className="list-disc space-y-2 pl-5">
         <li><b>Launch fee:</b> about $1.50, paid in STRK.</li>
         <li><b>Trading fee:</b> 1% of each trade.</li>
-        <li><b>On the curve:</b> half goes to the coin's creator, half to the Solark treasury.</li>
-        <li><b>On Ekubo after graduation:</b> Ekubo keeps its protocol share first, then the rest is split half to the creator, half to the treasury.</li>
-        <li>Creators claim on the <Link className="text-coral underline" href="/profile">Profile</Link> page. Fees are paid in the quote token, and after graduation partly in the coin itself.</li>
+        <li>The fee is the Ekubo pool's fee. Ekubo keeps its protocol share first, then the rest is split half to the coin's creator, half to the Solark treasury.</li>
+        <li>Creators claim on the <Link className="text-coral underline" href="/profile">Profile</Link> page. Fees are paid partly in the quote token and partly in the coin itself.</li>
       </ul>
     ),
   },
   {
     id: "protection",
-    title: "Launch protection",
+    title: "Launch rules",
     body: (
       <ul className="list-disc space-y-2 pl-5">
-        <li>For the first 15 minutes each buy is capped at 2% of supply.</li>
-        <li>The creator's first buy, made in the launch transaction, is capped at 5%.</li>
+        <li>The creator's first buy, made in the launch transaction, is capped at 5% of supply. Everything else is in the pool.</li>
+        <li>There is no buy limit and no launch tax: anyone, including bots, can buy any size from the first block.</li>
         <li>Selling is never restricted or paused.</li>
-        <li>Before graduation a coin can only move between wallets and the curve, so nobody can open an Ekubo pool early at a bad price.</li>
+        <li>If someone opens the coin's pool early at a wrong price, the launch moves it back to the starting price before adding liquidity.</li>
       </ul>
     ),
   },
@@ -62,7 +60,7 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
       <>
         <ol className="list-decimal space-y-2 pl-5">
           <li><b>Shield.</b> In a wallet that supports Starknet's STRK20 privacy standard, such as Ready or Xverse, move tokens into your protected balance. You can also do it from the trade panel. This deposit is public.</li>
-          <li><b>Trade.</b> Turn on Protected on a coin's page and trade as usual. Your wallet prepares the proof. Curve trades use Solark's helper contract; after graduation they use Ekubo's.</li>
+          <li><b>Trade.</b> Turn on Protected on a coin's page and trade as usual. Your wallet prepares the proof. Trades go through Ekubo's helper contract (mainnet only).</li>
           <li><b>Unshield.</b> Move tokens back to a public balance when you want. The destination and amount are public.</li>
         </ol>
         <p className="mt-3"><b>What is protected:</b> the link between your wallet and the trade. <b>What stays visible:</b> the coin, the trade size, the price, and your deposits and withdrawals. Timing and amounts can reveal patterns. This is not complete anonymity.</p>

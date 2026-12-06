@@ -6,8 +6,8 @@ import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
-import { KNOWN_QUOTES, PREVIEW_MODE, SITE_URL, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
-import { feeOf, tokensOutForQuoteIn } from "@/lib/curve";
+import { KNOWN_QUOTES, PREVIEW_MODE, SITE_URL, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
+import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { useAsync } from "@/lib/hooks";
 import { createTokenCalls, txError } from "@/lib/tx";
@@ -27,10 +27,6 @@ export default function LaunchPage() {
   const [website, setWebsite] = useState(SITE_URL);
   const [quoteAddr, setQuoteAddr] = useState<string | null>(null);
   const [buy, setBuy] = useState("");
-  const [buyLimit, setBuyLimit] = useState(true);
-  const [tax, setTax] = useState(false);
-  const [taxPct, setTaxPct] = useState(99);
-  const [taxSecs, setTaxSecs] = useState(10);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -44,8 +40,9 @@ export default function LaunchPage() {
   const preview = useMemo(() => {
     if (!quote || !cfg) return null;
     const gross = parseUnits(buy || "0", quote.meta.decimals);
-    const net = gross - feeOf(gross, cfg.tradeFeeBps);
-    const out = gross > 0n ? tokensOutForQuoteIn(quote.virtualQuote, VIRTUAL_TOKEN_RESERVE, net) : 0n;
+    // the coin starts in an Ekubo pool holding the whole supply at the starting price; 1% pool fee
+    const net = gross - gross / 100n;
+    const out = gross > 0n ? tokensOutForQuoteIn((quote.virtualQuote * TOTAL_SUPPLY) / VIRTUAL_TOKEN_RESERVE, TOTAL_SUPPLY, net) : 0n;
     const pct = (toNumber(out) / 1_000_000_000) * 100;
     const startMcap = (toNumber(quote.virtualQuote, quote.meta.decimals) / toNumber(VIRTUAL_TOKEN_RESERVE)) * 1_000_000_000;
     return { gross, out, pct, startMcap };
@@ -95,10 +92,8 @@ export default function LaunchPage() {
         metadataUri: Object.keys(meta).length ? JSON.stringify(meta) : "",
         quote: quote.address,
         initialBuy: preview.gross,
-        buyLimit,
-        launchTaxBps: tax ? taxPct * 100 : 0,
-        launchTaxSecs: tax ? taxSecs : 0,
-        minTokensOut: (preview.out * 97n) / 100n,
+        // the starting price snaps to the pool's nearest 2% step
+        minTokensOut: (preview.out * 94n) / 100n,
         creationFeeToken: cfg.creationFeeToken,
         creationFeeAmount: cfg.creationFeeAmount,
       });
@@ -117,7 +112,7 @@ export default function LaunchPage() {
     <div className="mx-auto grid max-w-5xl gap-8 lg:grid-cols-[1fr_340px]">
       <div>
         <h1 className="hero-title text-4xl">Launch a coin</h1>
-        <p className="mt-2 text-muted">One transaction. Fixed supply of 1 billion. No presale, no team allocation, liquidity locked on Ekubo at graduation.</p>
+        <p className="mt-2 text-muted">One transaction. Fixed supply of 1 billion. No presale, no team allocation, all of it goes into a locked Ekubo pool and trades from the first second.</p>
 
         <div className="card mt-6 space-y-5 p-6">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -152,7 +147,7 @@ export default function LaunchPage() {
                 </button>
               ))}
             </div>
-            <p className="mt-2 text-sm text-muted">Buyers pay in this token, the curve and the Ekubo pool are priced in it, and your creator fees are paid in it.</p>
+            <p className="mt-2 text-sm text-muted">Buyers pay in this token, the Ekubo pool is priced in it, and your creator fees are paid in it.</p>
           </fieldset>
 
           <div>
@@ -197,45 +192,11 @@ export default function LaunchPage() {
           <dl className="mt-5 space-y-2.5 text-sm">
             <Row k="Supply" v="1,000,000,000" />
             <Row k="Starting market cap" v={preview && quote ? `${compact(preview.startMcap)} ${quote.meta.symbol}` : "…"} />
-            <Row k="Graduates at" v={preview && quote ? `≈ ${compact(preview.startMcap * 14.7)} ${quote.meta.symbol}` : "…"} />
-            <Row k="Trading fee" v={cfg ? `${Number(cfg.tradeFeeBps) / 100}%` : "…"} />
+            <Row k="Liquidity" v="Locked on Ekubo" />
+            <Row k="Trading fee" v="1%" />
             <Row k="Your share of fees" v={cfg ? `${Number(cfg.creatorShareBps) / 100}%` : "…"} />
             <Row k="Launch fee" v={cfg ? `${formatUnits(cfg.creationFeeAmount, feeMeta.decimals, 2)} ${feeMeta.symbol}` : "…"} />
           </dl>
-        </div>
-        <div className="card p-5 text-sm text-muted">
-          <p className="font-semibold text-white">Launch protection</p>
-          <p className="mt-1">For the first {cfg ? Math.round(cfg.snipeWindowSecs / 60) : 15} minutes each buy is capped at {cfg ? Number(cfg.snipeMaxBuyBps) / 100 : 2}% of supply, so bots cannot grab the whole curve in the first block.</p>
-          <label className="mt-3 flex cursor-pointer items-start gap-3">
-            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#EC796B]" checked={buyLimit} onChange={(e) => setBuyLimit(e.target.checked)} />
-            <span>
-              <span className="font-semibold text-white">Keep the {cfg ? Number(cfg.snipeMaxBuyBps) / 100 : 2}% buy limit on</span>
-              <span className="mt-0.5 block">{buyLimit ? "Recommended. Your coin's card will show the limit as on." : "Off: anyone, including bots, can buy any size from the first block. Your coin's card will show the limit as off. This cannot be changed after launch."}</span>
-            </span>
-          </label>
-          <label className="mt-4 flex cursor-pointer items-start gap-3">
-            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#EC796B]" checked={tax} onChange={(e) => setTax(e.target.checked)} />
-            <span>
-              <span className="font-semibold text-white">Add a launch tax against snipers</span>
-              <span className="mt-0.5 block">Buys in the first seconds pay a high tax instead of the 1% fee. Your own first buy is not taxed. The tax goes to you and Stork like other fees, and your coin&apos;s card shows it. This cannot be changed after launch.</span>
-            </span>
-          </label>
-          {tax && (
-            <div className="mt-3 grid grid-cols-2 gap-3">
-              <label className="block">
-                <span className="label">Tax</span>
-                <select className="input" value={taxPct} onChange={(e) => setTaxPct(Number(e.target.value))}>
-                  {[99, 90, 75, 50, 25].map((p) => <option key={p} value={p}>{p}%</option>)}
-                </select>
-              </label>
-              <label className="block">
-                <span className="label">For the first</span>
-                <select className="input" value={taxSecs} onChange={(e) => setTaxSecs(Number(e.target.value))}>
-                  {[10, 30, 60, 120, 300].map((s) => <option key={s} value={s}>{s} seconds</option>)}
-                </select>
-              </label>
-            </div>
-          )}
         </div>
       </aside>
     </div>

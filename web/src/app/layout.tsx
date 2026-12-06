@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import "@fontsource-variable/inter";
+import "@fontsource-variable/manrope";
 import "@fontsource-variable/jetbrains-mono";
-import "@fontsource-variable/space-grotesk";
+import "@fontsource-variable/outfit";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
 import { Shell } from "@/components/Shell";
@@ -9,8 +9,8 @@ import { WalletProvider } from "@/components/Wallet";
 import { PREVIEW_MODE } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: "Solark · Launch on Starknet, buyable with SOL",
-  description: "Launch a coin on Starknet that Solana users can buy with SOL, straight from Phantom. No Starknet wallet, no bridge page. Bonding curve, then locked liquidity on Ekubo.",
+  title: "Solark · Launch a coin anyone can buy with SOL",
+  description: "Launch a coin on Starknet that Solana users can buy with SOL, straight from Phantom. No Starknet wallet, no bridge page. Liquidity is locked on Ekubo from the first second.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -19,7 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <WalletProvider>
           {PREVIEW_MODE && (
-            <div className="bg-coral px-4 py-1.5 text-center text-xs font-semibold text-ink lg:pl-[232px]">
+            <div className="bg-coral px-4 py-1.5 text-center text-xs font-semibold text-ink">
               Preview mode: sample tokens, no contract connected. Trading is disabled.
             </div>
           )}

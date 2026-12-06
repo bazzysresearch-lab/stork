@@ -20,7 +20,7 @@ export default function QuoteTokensPage() {
     <div className="mx-auto max-w-4xl">
       <h1 className="hero-title text-4xl">Quote tokens</h1>
       <p className="mt-2 max-w-2xl text-muted">
-        Any coin on Solark can be paired with any token on this list. Buyers pay in the quote token, the curve and the Ekubo pool are priced in it, and creator fees are paid in it.
+        Any coin on Solark can be paired with any token on this list. Buyers pay in the quote token, the Ekubo pool is priced in it, and creator fees are paid in it.
       </p>
 
       <div className="card mt-6 overflow-hidden">

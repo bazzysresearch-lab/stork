@@ -11,6 +11,8 @@ export type TokenMeta = {
 export type CurveState = "trading" | "complete" | "graduated";
 
 export type TokenInfo = {
+  /** The coin's Ekubo pool. Set for every coin that trades on Ekubo. */
+  poolKey?: import("./ekubo").PoolKey;
   address: string;
   name: string;
   symbol: string;

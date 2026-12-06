@@ -19,9 +19,6 @@ export function createTokenCalls(p: {
   quote: string;
   initialBuy: bigint;
   minTokensOut: bigint;
-  buyLimit: boolean;
-  launchTaxBps: number;
-  launchTaxSecs: number;
   creationFeeToken: string;
   creationFeeAmount: bigint;
 }): Call[] {
@@ -41,24 +38,9 @@ export function createTokenCalls(p: {
       quote: p.quote,
       initial_buy_quote: p.initialBuy,
       min_tokens_out: p.minTokensOut,
-      buy_limit: p.buyLimit,
-      launch_tax_bps: p.launchTaxBps,
-      launch_tax_secs: p.launchTaxSecs,
     }),
   );
   return calls;
-}
-
-export function buyCalls(token: string, quote: string, quoteIn: bigint, minTokensOut: bigint): Call[] {
-  return [approve(quote, quoteIn), lp("buy", { token, quote_in: quoteIn, min_tokens_out: minTokensOut })];
-}
-
-export function sellCalls(token: string, tokensIn: bigint, minQuoteOut: bigint): Call[] {
-  return [approve(token, tokensIn), lp("sell", { token, tokens_in: tokensIn, min_quote_out: minQuoteOut })];
-}
-
-export function graduateCall(token: string): Call[] {
-  return [lp("graduate", { token })];
 }
 
 export function collectAndClaimCalls(tokens: string[], feeTokens: string[]): Call[] {

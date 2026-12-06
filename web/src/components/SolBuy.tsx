@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useWallet } from "./Wallet";
 import { balanceOf, getToken, provider } from "@/lib/chain";
 import { EXPLORER, NETWORK, SOLANA_EXPLORER_CLUSTER, SOL_TOKEN } from "@/lib/config";
-import { feeOf, tokensOutForQuoteIn } from "@/lib/curve";
+import { tokensOutForQuoteIn } from "@/lib/curve";
+import { ekuboSwapCalls, poolFeeOf } from "@/lib/ekubo";
 import { formatUnits, parseUnits } from "@/lib/format";
 import { gasReserve, preferGasToken } from "@/lib/phantom";
 import { bridgeFee, bridgeSol, solBalance, starkSwapCalls, starkSwapQuote, type StarkSwap } from "@/lib/solpay";
-import { buyCalls, txError } from "@/lib/tx";
-import type { LaunchpadConfig, TokenInfo } from "@/lib/types";
+import { txError } from "@/lib/tx";
+import type { TokenInfo } from "@/lib/types";
 
 type Step = { label: string; state: "todo" | "doing" | "done"; link?: string };
 const SLIPPAGE_PCT = 5n;
@@ -18,18 +19,20 @@ const SOL_FEE_ROOM = 5_000_000n;
 /** bridged SOL kept in the Solark account to repay Starknet gas */
 const GAS_KEEP = gasReserve(SOL_TOKEN) || 1_500_000n;
 
-function estimate(token: TokenInfo, config: LaunchpadConfig, quoteIn: bigint) {
-  const net = quoteIn - feeOf(quoteIn, config.tradeFeeBps);
+/** Coins a buy of `quoteIn` gets on the coin's Ekubo pool: pool fee first, then along its liquidity. */
+function estimate(token: TokenInfo, quoteIn: bigint) {
+  if (!token.poolKey) return 0n;
+  const net = quoteIn - poolFeeOf(quoteIn, token.poolKey);
   return net > 0n ? tokensOutForQuoteIn(token.quoteReserve, token.tokenReserve, net) : 0n;
 }
 
 /**
- * Buy a curve coin with SOL from Phantom, whatever the coin is paired with.
+ * Buy a coin with SOL from Phantom, whatever the coin is paired with.
  * 1. Phantom sends SOL over the Hyperlane bridge to the buyer's own Starknet account (seconds).
  * 2. One Starknet transaction, approved in Phantom, swaps that SOL to the coin's pair token (AVNU)
- *    and buys the coin. Gas is repaid from the bridged SOL. Solark never holds the funds.
+ *    and buys the coin on its Ekubo pool. Gas is repaid from the bridged SOL. Solark never holds the funds.
  */
-export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: LaunchpadConfig; onDone: () => void }) {
+export function SolBuy({ token, onDone }: { token: TokenInfo; onDone: () => void }) {
   const { account, address, kind, solanaAddress } = useWallet();
   const [amount, setAmount] = useState("");
   const [sol, setSol] = useState<bigint | null>(null);
@@ -44,7 +47,7 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
   const [done, setDone] = useState<string | null>(null);
   const seq = useRef(0);
 
-  const active = kind === "solana" && !!address && !!solanaAddress && token.state === "trading";
+  const active = kind === "solana" && !!address && !!solanaAddress && !!token.poolKey;
   const lamports = (() => {
     try {
       return parseUnits(amount || "0", 9);
@@ -85,16 +88,10 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
   const qd = token.quoteMeta.decimals;
   const sym = token.quoteMeta.symbol;
   const spendable = quote ? quote.minBuyAmount : 0n;
-  const coinsOut = spendable > 0n ? estimate(token, config, spendable) : 0n;
-  const taxActive = token.launchTaxBps > 0 && Date.now() / 1000 < token.launchedAt + token.launchTaxSecs;
-  const limitCap = (1_000_000_000n * 10n ** 18n * config.snipeMaxBuyBps) / 10_000n;
-  const overLimit = token.buyLimit && Date.now() / 1000 < token.launchedAt + config.snipeWindowSecs && coinsOut > limitCap;
+  const coinsOut = spendable > 0n ? estimate(token, spendable) : 0n;
   const tooMuch = sol !== null && lamports + (fee ?? 2_000_000n) + SOL_FEE_ROOM > sol;
   const blocked =
     NETWORK !== "mainnet" ? "Paying with SOL opens on mainnet. The testnet has no SOL bridge."
-    : config.buysPaused ? "Buying is paused"
-    : taxActive ? "This coin's launch tax is still active. Wait until it ends."
-    : overLimit ? "Over this coin's launch buy limit. Lower the amount."
     : tooMuch ? "Not enough SOL in your wallet"
     : quote && spendable <= 0n ? "Too small: it would not cover the network fee"
     : null;
@@ -111,9 +108,9 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
     // buy with the least the swap can deliver, so the whole transaction either works or changes nothing
     const spend = swap.minBuyAmount;
     const fresh = (await getToken(token.address)) ?? token;
-    const minOut = (estimate(fresh, config, spend) * (100n - SLIPPAGE_PCT)) / 100n;
+    const minOut = (estimate(fresh, spend) * (100n - SLIPPAGE_PCT)) / 100n;
     preferGasToken(account, SOL_TOKEN);
-    const { transaction_hash } = await account.execute([...swapCalls, ...buyCalls(token.address, token.quote, spend, minOut)]);
+    const { transaction_hash } = await account.execute([...swapCalls, ...ekuboSwapCalls(fresh.poolKey ?? token.poolKey!, token.quote, token.address, spend, minOut)]);
     mark(step, "doing", `${EXPLORER}/tx/${transaction_hash}`);
     await provider.waitForTransaction(transaction_hash);
   }
@@ -183,7 +180,6 @@ export function SolBuy({ token, config, onDone }: { token: TokenInfo; config: La
 
   return (
     <div className="card relative overflow-hidden p-5">
-      <div className="pointer-events-none absolute -right-20 -top-20 h-48 w-48 rounded-full" style={{ background: "radial-gradient(closest-side, rgba(153,69,255,0.22), transparent)" }} />
       <div className="flex items-center justify-between">
         <p className="font-bold" style={{ fontFamily: "var(--font-display)" }}>Buy with SOL</p>
         <button className="rounded-full border border-line px-3 py-1 text-xs font-bold text-down hover:border-down" onClick={() => window.dispatchEvent(new Event("solark:sell"))}>Sell {token.symbol}</button>

@@ -2,14 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useWallet } from "./Wallet";
-import { balanceOf, getPoolKey, getPoolPriceX128, provider, type PoolKey } from "@/lib/chain";
+import { balanceOf, provider } from "@/lib/chain";
+import { ekuboSwapCalls, poolFeeOf } from "@/lib/ekubo";
 import Link from "next/link";
-import { CURVE_SUPPLY, EKUBO_APP, PREVIEW_MODE, USDC } from "@/lib/config";
-import { feeOf, quoteOutForTokensIn, tokensOutForQuoteIn } from "@/lib/curve";
+import { EKUBO_APP, PREVIEW_MODE } from "@/lib/config";
+import { quoteOutForTokensIn, tokensOutForQuoteIn } from "@/lib/curve";
 import { formatUnits, parseUnits } from "@/lib/format";
-import { protectedAvailable, protectedBalances, protectedCurveTrade, protectedEkuboSwap, shield, strk20Error, unshield } from "@/lib/strk20";
+import { protectedAvailable, protectedBalances, protectedEkuboSwap, shield, strk20Error, unshield } from "@/lib/strk20";
 import { gasReserve, preferGasToken } from "@/lib/phantom";
-import { buyCalls, graduateCall, sellCalls, txError } from "@/lib/tx";
+import { txError } from "@/lib/tx";
 import type { LaunchpadConfig, TokenInfo } from "@/lib/types";
 
 const SLIPPAGES = [1, 3, 5, 10];
@@ -29,7 +30,6 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
   const [notice, setNotice] = useState<string | null>(null);
   const [pub, setPub] = useState<Balances>(ZERO);
   const [shielded, setShielded] = useState<Balances>(ZERO);
-  const [pool, setPool] = useState<{ key: PoolKey; priceX128: bigint } | null>(null);
   const [tick, setTick] = useState(0);
   // the "Sell" shortcut in the Buy with SOL box opens this panel on its Sell tab
   useEffect(() => {
@@ -38,7 +38,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
     return () => window.removeEventListener("solark:sell", onSell);
   }, []);
   const qd = token.quoteMeta.decimals;
-  const graduated = token.state === "graduated";
+  const pool = token.poolKey;
   const protectedOn = isProtected && canProtect;
 
   useEffect(() => {
@@ -63,45 +63,15 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
     };
   }, [protectedOn, wallet, token.quote, token.address, tick]);
 
-  useEffect(() => {
-    if (!graduated || !protectedOn || PREVIEW_MODE) return;
-    let alive = true;
-    getPoolKey(token.address)
-      .then(async (key) => ({ key, priceX128: await getPoolPriceX128(config.ekuboCore, key) }))
-      .then((p) => alive && setPool(p))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [graduated, protectedOn, token.address, config.ekuboCore, tick]);
-
-  // launch tax window still open? (wall clock; the contract decides by block time)
-  const taxActive =
-    !graduated && token.launchTaxBps > Number(config.tradeFeeBps) && Date.now() / 1000 < token.launchedAt + token.launchTaxSecs + 5;
-
   const quote = useMemo(() => {
     const raw = parseUnits(amount || "0", side === "buy" ? qd : 18);
-    if (raw <= 0n) return { raw, out: 0n, fee: 0n, capped: false };
-    if (graduated) {
-      // estimate from the Ekubo spot price; the pool charges 1% and large trades move the price
-      if (!pool) return { raw, out: 0n, fee: 0n, capped: false };
-      const inIsToken0 = BigInt(side === "buy" ? token.quote : token.address) === BigInt(pool.key.token0);
-      const gross = inIsToken0 ? (raw * pool.priceX128) >> 128n : pool.priceX128 > 0n ? (raw << 128n) / pool.priceX128 : 0n;
-      const fee = gross / 100n;
-      return { raw, out: gross - fee, fee: side === "buy" ? raw / 100n : fee, capped: false };
-    }
-    if (side === "buy") {
-      const fee = feeOf(raw, taxActive ? BigInt(token.launchTaxBps) : config.tradeFeeBps);
-      let out = tokensOutForQuoteIn(token.quoteReserve, token.tokenReserve, raw - fee);
-      const remaining = CURVE_SUPPLY - token.tokensSold;
-      const capped = out >= remaining;
-      if (capped) out = remaining;
-      return { raw, out, fee, capped };
-    }
-    const gross = quoteOutForTokensIn(token.quoteReserve, token.tokenReserve, raw);
-    const fee = feeOf(gross, config.tradeFeeBps);
-    return { raw, out: gross - fee, fee, capped: false };
-  }, [amount, side, token, config, qd, graduated, pool, taxActive]);
+    if (raw <= 0n || !pool) return { raw, out: 0n, fee: 0n };
+    // the pool takes its fee from what goes in, then prices the rest along its liquidity
+    const fee = poolFeeOf(raw, pool);
+    if (side === "buy") return { raw, out: tokensOutForQuoteIn(token.quoteReserve, token.tokenReserve, raw - fee), fee };
+    const out = quoteOutForTokensIn(token.quoteReserve, token.tokenReserve, raw - fee);
+    return { raw, out, fee: poolFeeOf(out, pool) };
+  }, [amount, side, token, qd, pool]);
 
   const finish = useCallback(
     async (hash: string, done: string) => {
@@ -139,32 +109,14 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
     </div>
   );
 
-  if (graduated && !protectedOn) {
+  if (!pool) {
     return (
       <div className="card p-5">
-        {modeToggle}
-        <p className="text-lg font-bold">Graduated to Ekubo</p>
-        <p className="mt-1 text-sm text-muted">The bonding curve is finished. Liquidity for this coin is locked in an Ekubo pool and it trades there now.</p>
+        <p className="text-lg font-bold">Not trading here</p>
+        <p className="mt-1 text-sm text-muted">This coin has no Ekubo pool from this launchpad.</p>
         <a className="btn btn-coral mt-4 w-full" target="_blank" rel="noreferrer" href={`${EKUBO_APP}/?inputCurrency=${token.quote}&outputCurrency=${token.address}`}>
-          Trade on Ekubo
+          Look on Ekubo
         </a>
-      </div>
-    );
-  }
-
-  if (token.state === "complete") {
-    return (
-      <div className="card p-5">
-        <p className="text-lg font-bold">Curve complete</p>
-        <p className="mt-1 text-sm text-muted">Every curve token is sold. Anyone can now move the liquidity to Ekubo, where it is locked for good.</p>
-        {error && <p className="mt-3 text-sm text-down">{error}</p>}
-        <button
-          className="btn btn-coral mt-4 w-full"
-          disabled={busy || PREVIEW_MODE}
-          onClick={() => (account ? guard(async () => finish((await account.execute(graduateCall(token.address))).transaction_hash, "Graduated"), txError) : open())}
-        >
-          {busy ? "Confirm in your wallet…" : address ? "Graduate to Ekubo" : "Connect wallet"}
-        </button>
       </div>
     );
   }
@@ -179,12 +131,6 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
   const minOut = (quote.out * BigInt(100 - slippage)) / 100n;
   const insufficient = !!address && quote.raw > balance;
   const canShield = protectedOn && insufficient && quote.raw <= publicBalance && quote.raw > 0n;
-  const paused = side === "buy" && config.buysPaused && !graduated;
-  // launch buy limit: one buy may get at most snipeMaxBuyBps of total supply during the window
-  const limitEnds = token.launchedAt + config.snipeWindowSecs;
-  const limitCap = (1_000_000_000n * 10n ** 18n * config.snipeMaxBuyBps) / 10_000n;
-  const overLimit =
-    side === "buy" && !graduated && token.buyLimit && Date.now() / 1000 < limitEnds && quote.out > limitCap;
   const outShielded = side === "buy" ? shielded.token : shielded.quote;
   const outToken = side === "buy" ? token.address : token.quote;
 
@@ -194,13 +140,13 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
       if (!wallet) return open();
       return guard(async () => {
         const p = { user: address, token, isBuy: side === "buy", amountIn: quote.raw, minOut };
-        const hash = graduated ? await protectedEkuboSwap(wallet, { ...p, poolKey: pool!.key }) : await protectedCurveTrade(wallet, p);
+        const hash = await protectedEkuboSwap(wallet, { ...p, poolKey: pool! });
         await finish(hash, `${side === "buy" ? "Bought" : "Sold"} ${token.symbol} from your protected balance`);
       }, strk20Error);
     }
     // a Phantom account repays gas in a token: use the one this trade leaves it holding
     if (kind === "solana") preferGasToken(account, token.quote);
-    const calls = side === "buy" ? buyCalls(token.address, token.quote, quote.raw, minOut) : sellCalls(token.address, quote.raw, minOut);
+    const calls = side === "buy" ? ekuboSwapCalls(pool!, token.quote, token.address, quote.raw, minOut) : ekuboSwapCalls(pool!, token.address, token.quote, quote.raw, minOut);
     return guard(async () => finish((await account.execute(calls)).transaction_hash, `${side === "buy" ? "Bought" : "Sold"} ${token.symbol}`), txError);
   }
 
@@ -230,14 +176,9 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </div>
       </div>
 
-      {side === "buy" && taxActive && (
-        <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">
-          Launch tax is active: buys right now lose {token.launchTaxBps / 100}% to the tax. Wait until {token.launchTaxSecs} seconds after launch to pay the normal fee.
-        </p>
-      )}
       <dl className="mt-4 space-y-2 text-sm">
         <div className="flex justify-between"><dt className="text-muted">You receive (est.)</dt><dd className="num font-semibold">{formatUnits(quote.out, side === "buy" ? 18 : qd, 4)} {outSymbol}</dd></div>
-        <div className="flex justify-between"><dt className="text-muted">{side === "buy" && taxActive ? "Launch tax" : "Fee"} ({graduated ? "1" : side === "buy" && taxActive ? token.launchTaxBps / 100 : Number(config.tradeFeeBps) / 100}%)</dt><dd className="num">{formatUnits(quote.fee, qd, 6)} {token.quoteMeta.symbol}</dd></div>
+        <div className="flex justify-between"><dt className="text-muted">Pool fee ({Number((pool.fee * 10000n) >> 128n) / 100}%)</dt><dd className="num">{formatUnits(quote.fee, qd, 6)} {token.quoteMeta.symbol}</dd></div>
         <div className="flex items-center justify-between">
           <dt className="text-muted">Max slippage</dt>
           <dd className="flex gap-1">
@@ -248,24 +189,14 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         </div>
       </dl>
 
-      {overLimit && (
-        <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">
-          This coin has a buy limit until {new Date(limitEnds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: one buy can get at most {formatUnits(limitCap, 18, 0)} {token.symbol} ({Number(config.snipeMaxBuyBps) / 100}% of supply). Lower the amount or wait.
-        </p>
-      )}
-      {quote.capped && <p className="mt-3 text-sm text-coral-soft">{protectedOn ? "This buy is larger than what is left on the curve. Lower the amount, or turn Protected off for the final buy." : "This buy completes the curve. You only pay for the tokens that are left."}</p>}
       {kind === "solana" && side === "sell" && (
         <p className="mt-3 rounded-2xl border border-line p-3 text-sm text-muted">
           Selling pays you in {token.quoteMeta.symbol}, kept in your Solark account. <Link className="font-semibold text-coral hover:underline" href="/deposit">Cash out to SOL</Link>
         </p>
       )}
-      {kind === "solana" && side === "buy" && !graduated && insufficient && (
+      {kind === "solana" && side === "buy" && insufficient && (
         <p className="mt-3 rounded-2xl border border-line p-3 text-sm text-muted">
-          {BigInt(token.quote) === BigInt(USDC) ? (
-            <>Top up with USDC from your Solana wallet. <Link className="font-semibold text-coral hover:underline" href="/deposit">Deposit from Solana</Link></>
-          ) : (
-            <>This coin trades against {token.quoteMeta.symbol}, and deposits from Solana arrive as USDC. Coins paired with USDC can be bought directly.</>
-          )}
+          No {token.quoteMeta.symbol} needed: use Buy with SOL above and your SOL is swapped into {token.quoteMeta.symbol} for you.
         </p>
       )}
       {error && <p className="mt-3 rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
@@ -276,8 +207,8 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
           {busy ? "Confirm in your wallet…" : `Shield ${amount} ${inSymbol} first`}
         </button>
       ) : (
-        <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || paused || (protectedOn && quote.capped) || (graduated && !pool && !PREVIEW_MODE) || (!!address && (quote.raw <= 0n || insufficient || overLimit))} onClick={address ? submit : open}>
-          {PREVIEW_MODE ? "Trading opens when the contract is live" : paused ? "Buying is paused" : busy ? (kind === "solana" ? "Approve in Phantom…" : "Confirm in your wallet…") : !address ? "Connect to trade" : overLimit ? "Over the launch buy limit" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
+        <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || (!!address && (quote.raw <= 0n || insufficient))} onClick={address ? submit : open}>
+          {PREVIEW_MODE ? "Trading opens when the contract is live" : busy ? (kind === "solana" ? "Approve in Phantom…" : "Confirm in your wallet…") : !address ? "Connect to trade" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
         </button>
       )}
 

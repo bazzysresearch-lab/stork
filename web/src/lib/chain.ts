@@ -13,6 +13,9 @@ import {
 } from "./config";
 import { PREVIEW_CONFIG, PREVIEW_QUOTES, previewToken, previewTokens, previewTrades } from "./preview";
 import type { CurveState, LaunchpadConfig, QuoteToken, TokenInfo, TokenMeta, Trade } from "./types";
+import { poolKeyOf, virtualReserves, type PoolKey } from "./ekubo";
+
+export type { PoolKey };
 
 export const provider = new RpcProvider({ nodeUrl: RPC_URL });
 
@@ -107,12 +110,14 @@ async function quoteMeta(address: string): Promise<QuoteMeta> {
 
 const STATES: Record<number, CurveState> = { 1: "trading", 2: "complete", 3: "graduated" };
 
-async function allEvents(keys: string[][]): Promise<{ keys: string[]; data: string[]; transaction_hash: string }[]> {
-  const out: { keys: string[]; data: string[]; transaction_hash: string }[] = [];
+type RawEvent = { keys: string[]; data: string[]; transaction_hash: string; block_number?: number };
+
+async function allEvents(keys: string[][], address: string = LAUNCHPAD_ADDRESS): Promise<RawEvent[]> {
+  const out: RawEvent[] = [];
   let continuation_token: string | undefined;
   for (let page = 0; page < 20; page++) {
     const res = await provider.getEvents({
-      address: LAUNCHPAD_ADDRESS,
+      address,
       from_block: { block_number: DEPLOY_BLOCK },
       to_block: "latest" as never,
       keys,
@@ -148,9 +153,46 @@ function decodeLaunched(e: { keys: string[]; data: string[] }): Launched {
   };
 }
 
+let corePromise: Promise<string> | null = null;
+function ekuboCore(): Promise<string> {
+  corePromise ??= getConfig().then((c) => c.ekuboCore);
+  return corePromise;
+}
+
+/** Pool price (sqrt, 64.128) and in-range liquidity, straight from Ekubo's core. */
+export async function getPoolState(key: PoolKey): Promise<{ sqrtRatio: bigint; liquidity: bigint }> {
+  const core = await ekuboCore();
+  const calldata = [key.token0, key.token1, key.fee.toString(), key.tickSpacing.toString(), key.extension];
+  const [price, liq] = await Promise.all([
+    provider.callContract({ contractAddress: core, entrypoint: "get_pool_price", calldata }),
+    provider.callContract({ contractAddress: core, entrypoint: "get_pool_liquidity", calldata }),
+  ]);
+  return { sqrtRatio: BigInt(price[0]) + (BigInt(price[1]) << 128n), liquidity: BigInt(liq[0]) };
+}
+
 async function withCurve(l: Launched): Promise<TokenInfo> {
   const c = await launchpad().get_curve(l.address);
+  const state = STATES[Number(c.state)] ?? "trading";
+  let quoteReserve = BigInt(c.quote_reserve);
+  let tokenReserve = BigInt(c.token_reserve);
+  let poolKey: PoolKey | undefined;
+  if (state === "graduated") {
+    // the coin trades on Ekubo: price it from the pool, as constant-product reserves at its liquidity
+    poolKey = poolKeyOf(l.address, l.quote, BigInt(c.pool_fee), BigInt(c.pool_tick_spacing));
+    try {
+      const st = await getPoolState(poolKey);
+      const v = virtualReserves(st.sqrtRatio, st.liquidity);
+      if (v.reserve0 > 0n && v.reserve1 > 0n) {
+        const tokenIs0 = BigInt(poolKey.token0) === BigInt(l.address);
+        tokenReserve = tokenIs0 ? v.reserve0 : v.reserve1;
+        quoteReserve = tokenIs0 ? v.reserve1 : v.reserve0;
+      }
+    } catch {
+      /* keep the launch price */
+    }
+  }
   return {
+    poolKey,
     address: l.address,
     name: l.name,
     symbol: l.symbol,
@@ -159,15 +201,15 @@ async function withCurve(l: Launched): Promise<TokenInfo> {
     quoteMeta: await quoteMeta(l.quote),
     creator: normalizeAddress(num.toBigInt(c.creator)),
     virtualQuote: l.virtualQuote,
-    quoteReserve: BigInt(c.quote_reserve),
-    tokenReserve: BigInt(c.token_reserve),
+    quoteReserve,
+    tokenReserve,
     realQuote: BigInt(c.real_quote),
     tokensSold: BigInt(c.tokens_sold),
     launchedAt: Number(c.launched_at),
     buyLimit: Boolean(c.buy_limit),
     launchTaxBps: Number(c.launch_tax_bps),
     launchTaxSecs: Number(c.launch_tax_secs),
-    state: STATES[Number(c.state)] ?? "trading",
+    state,
   };
 }
 
@@ -185,32 +227,73 @@ export async function getToken(address: string): Promise<TokenInfo | null> {
   return withCurve(decodeLaunched(events[0]));
 }
 
+const SEL_TRANSFER = hash.getSelectorFromName("Transfer");
+
+/**
+ * Trades of a coin on its Ekubo pool, rebuilt from the coin's own Transfer events: every buy
+ * moves tokens out of Ekubo's core and every sell moves them in. With the locked position as the
+ * pool's liquidity, tokens-in-pool gives the price (constant product at liquidity L), so each
+ * trade's price and quote amount follow without reading Ekubo's own events.
+ * Times are estimated from block numbers.
+ */
 export async function getTrades(token: TokenInfo): Promise<Trade[]> {
   if (PREVIEW_MODE) return previewTrades(token);
-  const events = await allEvents([[SEL_TRADE], [token.address]]);
-  return events.map((e) => {
-    const r = new Reader(e.data);
-    const isBuy = r.felt() === 1n;
-    const quoteAmount = r.u256();
-    const tokenAmount = r.u256();
-    const fee = r.u256();
-    const quoteReserve = r.u256();
-    const tokenReserve = r.u256();
-    r.u256();
-    const timestamp = Number(r.felt());
-    return {
+  if (!token.poolKey) return [];
+  const core = BigInt(await ekuboCore());
+  const lp = BigInt(LAUNCHPAD_ADDRESS);
+  const [events, st, latest] = await Promise.all([
+    allEvents([[SEL_TRANSFER]], token.address),
+    getPoolState(token.poolKey),
+    provider.getBlock("latest") as Promise<{ block_number: number; timestamp: number }>,
+  ]);
+  const k = st.liquidity * st.liquidity; // tokenReserve * quoteReserve
+  if (k === 0n) return [];
+  const fee = token.poolKey.fee;
+  type T = { from: bigint; to: bigint; amount: bigint; tx: string; block: number };
+  const transfers: T[] = events
+    .filter((e) => e.keys.length >= 3)
+    .map((e) => ({ from: BigInt(e.keys[1]), to: BigInt(e.keys[2]), amount: BigInt(e.data[0]) + (BigInt(e.data[1] ?? 0) << 128n), tx: e.transaction_hash, block: e.block_number ?? 0 }));
+  const firstBlock = transfers.find((t) => t.to === core)?.block ?? latest.block_number;
+  const span = Math.max(1, latest.block_number - firstBlock);
+  const timeOf = (block: number) => Math.round(token.launchedAt + ((latest.timestamp - token.launchedAt) * Math.max(0, block - firstBlock)) / span);
+
+  const byTx = new Map<string, T[]>();
+  for (const t of transfers) byTx.set(t.tx, [...(byTx.get(t.tx) ?? []), t]);
+  const out: Trade[] = [];
+  let reserve = 0n; // tokens in the pool's liquidity
+  for (const [tx, list] of byTx) {
+    const into = list.filter((t) => t.to === core).reduce((a, t) => a + t.amount, 0n);
+    // fees the launchpad collects come out of the core too, but they are not trades
+    const outOf = list.filter((t) => t.from === core && t.to !== lp).reduce((a, t) => a + t.amount, 0n);
+    if (reserve === 0n) {
+      // the launch: the supply goes in, less what the creator bought in the same transaction
+      reserve = into - outOf;
+      continue;
+    }
+    if (into === outOf) continue;
+    const isBuy = outOf > into;
+    const tokenAmount = isBuy ? outOf - into : into - outOf;
+    const before = reserve;
+    reserve = isBuy ? reserve - tokenAmount : reserve + tokenAmount - ((tokenAmount * fee) >> 128n);
+    if (reserve <= 0n) break;
+    const quoteMove = isBuy ? k / reserve - k / before : k / before - k / reserve;
+    // a buyer pays the pool fee on top; a seller's fee was taken in tokens above
+    const quoteAmount = isBuy ? (quoteMove << 128n) / ((1n << 128n) - fee) : quoteMove;
+    const who = isBuy ? list.filter((t) => t.from !== core).at(-1)?.to ?? list.at(-1)!.to : list.find((t) => t.from !== core && t.to !== core)?.from ?? list[0].from;
+    out.push({
       token: token.address,
-      trader: normalizeAddress(e.keys[2]),
+      trader: normalizeAddress(who),
       isBuy,
       quoteAmount,
       tokenAmount,
-      fee,
-      quoteReserve,
-      tokenReserve,
-      timestamp,
-      txHash: e.transaction_hash,
-    };
-  });
+      fee: isBuy ? quoteAmount - quoteMove : (quoteMove * fee) >> 128n,
+      quoteReserve: k / reserve,
+      tokenReserve: reserve,
+      timestamp: timeOf(list[0].block),
+      txHash: tx,
+    });
+  }
+  return out;
 }
 
 export async function getQuoteTokens(): Promise<QuoteToken[]> {
@@ -273,8 +356,6 @@ export async function legacyCreatorFees(creator: string): Promise<{ launchpad: s
   }
   return out;
 }
-
-export type PoolKey = { token0: string; token1: string; fee: bigint; tickSpacing: bigint; extension: string };
 
 export async function getPoolKey(token: string): Promise<PoolKey> {
   const k = await launchpad().get_pool_key(token);

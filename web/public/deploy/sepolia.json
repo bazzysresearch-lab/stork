@@ -5,10 +5,15 @@
   "ekuboCore": "0x0444a09d96389aa7148f1aada508e30b71299ffe650d9c97fdaae38cb9a23384",
   "privacyPool": "0x0254a6b2997ef52e9f830ce1f543f6b29768295e8d17e2267d672c552cfe0d91",
   "creationFee": {
-    "token": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",
-    "amount": "1000000000000000000"
+    "token": "0x0512feAc6339Ff7889822cb5aA2a86C848e9D392bB0E3E237C008674feeD8343",
+    "amount": "1000000"
   },
   "quoteTokens": [
+    {
+      "symbol": "USDC",
+      "address": "0x0512feAc6339Ff7889822cb5aA2a86C848e9D392bB0E3E237C008674feeD8343",
+      "virtualQuoteReserve": "500000000"
+    },
     {
       "symbol": "STRK",
       "address": "0x04718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d",

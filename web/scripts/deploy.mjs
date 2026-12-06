@@ -125,7 +125,7 @@ async function cmdDeploy() {
   }
 
   const classes = {};
-  for (const name of ["StorkToken", "StorkLaunchpad", "StorkCurveAnonymizer"]) {
+  for (const name of ["StorkToken", "StorkLaunchpad"]) {
     log(`declaring ${name}…`);
     // Public RPCs often fail fee estimation for declares, so give fixed limits
     // (3x current prices) instead of estimating.
@@ -162,19 +162,8 @@ async function cmdDeploy() {
     log(`  ${res.contract_address}`);
   }
 
-  if (!state.anonymizer) {
-    log("deploying StorkCurveAnonymizer…");
-    const res = await account.deployContract({
-      classHash: classes.StorkCurveAnonymizer,
-      constructorCalldata: CallData.compile({ launchpad: state.launchpad }),
-    });
-    await provider.waitForTransaction(res.transaction_hash);
-    save({ anonymizer: res.contract_address });
-    log(`  ${res.contract_address}`);
-  }
-
   if (!state.configured) {
-    log("configuring quote tokens and protected trading…");
+    log("configuring quote tokens…");
     const calls = cfg.quoteTokens.map((q) => ({
       contractAddress: state.launchpad,
       entrypoint: "set_quote_config",
@@ -184,13 +173,6 @@ async function cmdDeploy() {
         virtual_quote_reserve: cairo.uint256(q.virtualQuoteReserve),
       }),
     }));
-    if (cfg.privacyPool) {
-      calls.push({
-        contractAddress: state.launchpad,
-        entrypoint: "set_transfer_allowed",
-        calldata: CallData.compile({ account: cfg.privacyPool, allowed: true }),
-      });
-    }
     const { transaction_hash } = await account.execute(calls);
     await provider.waitForTransaction(transaction_hash);
     save({ configured: true, quoteTokens: cfg.quoteTokens.map((q) => q.symbol) });
@@ -210,7 +192,6 @@ async function cmdDeploy() {
   log("\ndone. Site env:");
   log(`NEXT_PUBLIC_NETWORK=${network}`);
   log(`NEXT_PUBLIC_LAUNCHPAD_ADDRESS=${state.launchpad}`);
-  log(`NEXT_PUBLIC_ANONYMIZER_ADDRESS=${state.anonymizer}`);
   log(`NEXT_PUBLIC_DEPLOY_BLOCK=${state.deployBlock}`);
 }
 
