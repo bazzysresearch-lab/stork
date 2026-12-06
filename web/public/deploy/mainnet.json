@@ -48,6 +48,11 @@
       "symbol": "EKUBO",
       "address": "0x075afe6402ad5a5c20dd25e10ec3b3986acaa647b77e4ae24b0cbc9a54a27a87",
       "virtualQuoteReserve": "4600000000000000000000"
+    },
+    {
+      "symbol": "ZEC",
+      "address": "0x05ce53b9b68fb8e9ecab9283a96d97948914733fd6ed8d9a53a276a419497841",
+      "virtualQuoteReserve": "656000000"
     }
   ]
 }

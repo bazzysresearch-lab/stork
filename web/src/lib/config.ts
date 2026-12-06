@@ -39,6 +39,7 @@ const MAINNET_QUOTES: Record<string, QuoteMeta> = {
   "0x3fe2b97c1fd336e750087d68b9b867997fd64a2661ff3ca5a7c771641e8e7ac": { symbol: "WBTC", name: "Wrapped BTC", decimals: 8, color: "#F09242" },
   "0x57912720381af14b0e5c87aa4718ed5e527eab60b3801ebf702ab09139e38b": { symbol: "wstETH", name: "Wrapped Staked Ether", decimals: 18, color: "#00A3FF" },
   "0x75afe6402ad5a5c20dd25e10ec3b3986acaa647b77e4ae24b0cbc9a54a27a87": { symbol: "EKUBO", name: "Ekubo Protocol", decimals: 18, color: "#B36CFF" },
+  "0x5ce53b9b68fb8e9ecab9283a96d97948914733fd6ed8d9a53a276a419497841": { symbol: "ZEC", name: "Zcash (Omni Bridge)", decimals: 8, color: "#F4B728" },
 };
 const SEPOLIA_QUOTES: Record<string, QuoteMeta> = {
   "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d": { symbol: "STRK", name: "Starknet", decimals: 18, color: "#EC796B" },
