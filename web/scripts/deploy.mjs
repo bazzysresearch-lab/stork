@@ -127,7 +127,16 @@ async function cmdDeploy() {
   const classes = {};
   for (const name of ["StorkToken", "StorkLaunchpad", "StorkCurveAnonymizer"]) {
     log(`declaring ${name}…`);
-    const res = await account.declareIfNot(await artifact(name));
+    // Public RPCs often fail fee estimation for declares, so give fixed limits
+    // (3x current prices) instead of estimating.
+    const blk = await provider.getBlock("latest");
+    const p = (g) => BigInt(g?.price_in_fri ?? 0) * 3n;
+    const resourceBounds = {
+      l1_gas: { max_amount: 0n, max_price_per_unit: p(blk.l1_gas_price) },
+      l2_gas: { max_amount: 0x2540be400n, max_price_per_unit: p(blk.l2_gas_price) },
+      l1_data_gas: { max_amount: 0x10000n, max_price_per_unit: p(blk.l1_data_gas_price) },
+    };
+    const res = await account.declareIfNot(await artifact(name), { resourceBounds, tip: 0n });
     if (res.transaction_hash) await provider.waitForTransaction(res.transaction_hash);
     classes[name] = res.class_hash;
     log(`  ${res.class_hash}${res.transaction_hash ? "" : " (already declared)"}`);
