@@ -136,7 +136,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export function metadataFor(i: number, origin: string): string {
   const c = AUTO_COINS[i];
   const m: Record<string, string> = { image: `${origin}${c.image ?? `/pqc/${c.key}.png`}` };
-  if (c.description) m.description = c.description;
+  // Baz 2026-12-06: no descriptions on auto-launched coins
+  void c.description;
   if (!c.noX) m.twitter = SOLARK_X;
   if (!c.noSite) m.website = c.source;
   return JSON.stringify(m);
