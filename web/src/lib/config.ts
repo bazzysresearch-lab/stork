@@ -8,6 +8,14 @@ export const RPC_URL =
   process.env.NEXT_PUBLIC_RPC_URL ||
   `https://api.zan.top/public/starknet-${NETWORK === "mainnet" ? "mainnet" : "sepolia"}/rpc/v0_10`;
 
+/**
+ * Every launch includes a tiny first buy: DexScreener (and so pump.fun, which lists what
+ * DexScreener lists) only picks up an Ekubo pool after its first swap.
+ */
+export const MIN_FIRST_BUY_LAMPORTS = 1_000_000n; // 0.001 SOL
+/** About $0.05 of the pair token: 1/100,000 of the pool's starting quote reserve. */
+export const minFirstBuy = (virtualQuote: bigint) => virtualQuote / 100_000n;
+
 export const LAUNCHPAD_ADDRESS = process.env.NEXT_PUBLIC_LAUNCHPAD_ADDRESS || "";
 export const DEPLOY_BLOCK = Number(process.env.NEXT_PUBLIC_DEPLOY_BLOCK || 0);
 

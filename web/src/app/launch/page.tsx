@@ -7,7 +7,7 @@ import { TokenAvatar } from "@/components/Brand";
 import { SolLaunch } from "@/components/SolLaunch";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
-import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
+import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, minFirstBuy, normalizeAddress } from "@/lib/config";
 import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { useAsync } from "@/lib/hooks";
@@ -40,7 +40,14 @@ export default function LaunchPage() {
 
   const preview = useMemo(() => {
     if (!quote || !cfg) return null;
-    const gross = parseUnits(buy || "0", quote.meta.decimals);
+    let typed = 0n;
+    try {
+      typed = parseUnits(buy || "0", quote.meta.decimals);
+    } catch {
+      /* keep 0 */
+    }
+    // never zero: the first trade is what gets a coin listed on DexScreener and pump.fun
+    const gross = typed > minFirstBuy(quote.virtualQuote) ? typed : minFirstBuy(quote.virtualQuote);
     // the coin starts in an Ekubo pool holding the whole supply at the starting price; 1% pool fee
     const net = gross - gross / 100n;
     const out = gross > 0n ? tokensOutForQuoteIn((quote.virtualQuote * TOTAL_SUPPLY) / VIRTUAL_TOKEN_RESERVE, TOTAL_SUPPLY, net) : 0n;

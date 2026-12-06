@@ -26,6 +26,7 @@ const MIN_GAP_MS = 60_000;
 const MAX_GAP_MS = 8 * 60_000;
 /** STRK kept for gas on top of the launch fee before each launch. */
 const GAS_STRK = 2n * 10n ** 18n;
+const AUTO_FIRST_BUY = 10n ** 18n; // 1 STRK
 /** A chain link waits at most this long before handing over (Hobby functions stop at 300 s). */
 const LINK_BUDGET_MS = 240_000;
 
@@ -149,7 +150,7 @@ async function launchOne(i: number, origin: string): Promise<{ tx: string }> {
   const me = walletAddress();
   const feeIsStrk = BigInt(cfg.creationFeeToken) === BigInt(STRK);
   const strk = await balanceOf(STRK, me);
-  if (strk < (feeIsStrk ? cfg.creationFeeAmount : 0n) + GAS_STRK) throw new Error(`wallet needs STRK: has ${Number(strk / 10n ** 15n) / 1000}`);
+  if (strk < (feeIsStrk ? cfg.creationFeeAmount : 0n) + AUTO_FIRST_BUY + GAS_STRK) throw new Error(`wallet needs STRK: has ${Number(strk / 10n ** 15n) / 1000}`);
   if (!feeIsStrk && (await balanceOf(cfg.creationFeeToken, me)) < cfg.creationFeeAmount) throw new Error("wallet lacks the launch fee token");
   await ensureDeployed();
   const c = AUTO_COINS[i];
@@ -158,7 +159,8 @@ async function launchOne(i: number, origin: string): Promise<{ tx: string }> {
     symbol: c.symbol,
     metadataUri: metadataFor(i, origin),
     quote: STRK,
-    initialBuy: 0n,
+    // a tiny first buy, so the coin lists on DexScreener and pump.fun by itself
+    initialBuy: AUTO_FIRST_BUY,
     minTokensOut: 0n,
     creationFeeToken: cfg.creationFeeToken,
     creationFeeAmount: cfg.creationFeeAmount,

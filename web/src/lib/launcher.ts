@@ -9,7 +9,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { Account, CallData, RpcProvider, cairo, type Call } from "starknet";
 import { get, put } from "@vercel/blob";
 import { balanceOf, getConfig, getQuoteTokens, provider } from "./chain";
-import { AVNU_API, LAUNCHPAD_ADDRESS, NETWORK, RPC_URL, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
+import { AVNU_API, LAUNCHPAD_ADDRESS, MIN_FIRST_BUY_LAMPORTS, NETWORK, RPC_URL, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
 import { tokensOutForQuoteIn } from "./curve";
 import { patientFetch } from "./patientFetch";
 import { SOLANA_UPSTREAMS, fallbackFetch } from "./solrpc";
@@ -145,6 +145,8 @@ async function feeInStrk(feeToken: string, feeAmount: bigint): Promise<bigint> {
 export type Pricing = { lamports: bigint; buyStrk: bigint; feeStrk: bigint; perSol: bigint; floatStrk: bigint };
 
 export async function price(buyLamports: bigint): Promise<Pricing> {
+  // never zero: the first trade is what gets a coin listed on DexScreener and pump.fun
+  if (buyLamports < MIN_FIRST_BUY_LAMPORTS) buyLamports = MIN_FIRST_BUY_LAMPORTS;
   const cfg = await getConfig();
   const [perSol, feeStrk, floatStrk] = await Promise.all([strkPerSol(), feeInStrk(cfg.creationFeeToken, cfg.creationFeeAmount), balanceOf(STRK, process.env.LAUNCHER_STARK_ADDRESS!)]);
   const buyStrk = (buyLamports * perSol) / 1_000_000_000n;

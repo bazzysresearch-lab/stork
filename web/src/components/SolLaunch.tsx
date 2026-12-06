@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Call } from "starknet";
 import { useWallet } from "./Wallet";
 import { balanceOf, provider } from "@/lib/chain";
-import { EXPLORER, NETWORK, SOLANA_EXPLORER_CLUSTER, SOL_TOKEN, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
+import { EXPLORER, MIN_FIRST_BUY_LAMPORTS, NETWORK, SOLANA_EXPLORER_CLUSTER, SOL_TOKEN, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
 import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { gasReserve, preferGasToken } from "@/lib/phantom";
@@ -60,11 +60,14 @@ export function SolLaunch(p: {
 
   const active = kind === "solana" && !!address && !!solanaAddress;
   const buyLamports = (() => {
+    let v = 0n;
     try {
-      return parseUnits(buy || "0", 9);
+      v = parseUnits(buy || "0", 9);
     } catch {
-      return 0n;
+      /* keep 0 */
     }
+    // never zero: the first trade is what gets a coin listed on DexScreener and pump.fun
+    return v > MIN_FIRST_BUY_LAMPORTS ? v : MIN_FIRST_BUY_LAMPORTS;
   })();
   const feeToken = p.cfg?.creationFeeToken;
   const feeAmount = p.cfg?.creationFeeAmount ?? 0n;
