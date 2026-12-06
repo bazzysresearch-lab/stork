@@ -34,7 +34,10 @@ export default function BridgePage() {
             <p className="text-sm text-muted">{NETWORK === "mainnet" ? "Bridge not showing below?" : "The bridge sends to Starknet mainnet, not the Sepolia testnet this site is on."}</p>
             <a className="btn btn-primary" href={src} target="_blank" rel="noreferrer">Open the bridge in a new tab</a>
           </div>
-          <iframe key={src} src={src} title="Layerswap bridge" width="100%" height={700} style={{ border: 0, borderRadius: 16, background: "#0b0b13" }} allow="clipboard-write" />
+          <div className="relative" style={{ minHeight: 700, borderRadius: 16, background: "#0b0b13" }}>
+            <p className="absolute inset-x-0 top-24 text-center text-sm text-muted">Loading the bridge. This can take about 10 seconds.</p>
+            <iframe key={src} src={src} title="Layerswap bridge" width="100%" height={700} className="relative" style={{ border: 0, borderRadius: 16 }} allow="clipboard-write" />
+          </div>
         </div>
         <aside className="space-y-4">
           <div className="card p-5">
