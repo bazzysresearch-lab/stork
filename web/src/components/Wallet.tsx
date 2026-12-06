@@ -2,18 +2,39 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { WalletAccount } from "starknet";
+import { WalletAccount, WalletAccountV5, type Account } from "starknet";
 import { provider } from "@/lib/chain";
 import { normalizeAddress } from "@/lib/config";
 import { shortAddress } from "@/lib/format";
 
-type InjectedWallet = { id: string; name: string; icon?: string | { dark: string; light: string } };
+type InjectedWallet = { id: string; name: string; icon?: string | { dark: string; light: string }; note?: string };
+
+/** MetaMask is an Ethereum wallet. It reaches Starknet through MetaMask's own Starknet Snap. */
+const METAMASK_ID = "metamask";
+type Eip6963Detail = { info: { rdns: string; name: string; icon: string; uuid: string }; provider: unknown };
+
+function findMetaMask(): Promise<Eip6963Detail | null> {
+  if (typeof window === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let found: Eip6963Detail | null = null;
+    const onAnnounce = (e: Event) => {
+      const d = (e as CustomEvent<Eip6963Detail>).detail;
+      if (d?.info?.rdns === "io.metamask" || d?.info?.rdns === "io.metamask.flask") found = d;
+    };
+    window.addEventListener("eip6963:announceProvider", onAnnounce);
+    window.dispatchEvent(new Event("eip6963:requestProvider"));
+    setTimeout(() => {
+      window.removeEventListener("eip6963:announceProvider", onAnnounce);
+      resolve(found);
+    }, 150);
+  });
+}
 
 export type RawWallet = { request: (call: { type: string; params?: unknown }) => Promise<unknown> };
 
 type WalletState = {
   address: string | null;
-  account: WalletAccount | null;
+  account: Account | null;
   /** raw injected wallet, for wallet-specific requests such as STRK20 */
   wallet: RawWallet | null;
   connecting: boolean;
@@ -42,7 +63,7 @@ function injectedWallets(): (InjectedWallet & { raw: unknown })[] {
 }
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
-  const [account, setAccount] = useState<WalletAccount | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [wallet, setWallet] = useState<RawWallet | null>(null);
   const [address, setAddress] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -50,34 +71,75 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [wallets, setWallets] = useState<(InjectedWallet & { raw: unknown })[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  const connectMetaMask = useCallback(async (silent: boolean) => {
+    const mm = await findMetaMask();
+    if (!mm) throw new Error("MetaMask was not found in this browser");
+    const { metaMaskVirtualWallet } = await import("@starknet-io/get-starknet-virtual-wallet/metamask");
+    const vw = metaMaskVirtualWallet(mm.info as never, mm.provider as never);
+    if (!vw) throw new Error("This MetaMask version does not support Starknet");
+    let acc: WalletAccountV5;
+    try {
+      acc = silent
+        ? await WalletAccountV5.connectSilent(provider, vw as never)
+        : await WalletAccountV5.connect(provider, vw as never);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "";
+      if (/Federation|remoteEntry|Failed to load/i.test(msg)) {
+        throw new Error("Could not load MetaMask's Starknet Snap. Check your connection, update MetaMask and try again.");
+      }
+      throw e;
+    }
+    if (!acc.address || BigInt(acc.address) === 0n) throw new Error("MetaMask did not return a Starknet account");
+    const api = (vw.features as unknown as Record<string, { request: RawWallet["request"] }>)["starknet:walletApi"];
+    const [walletChain, siteChain] = await Promise.all([api.request({ type: "wallet_requestChainId" }), provider.getChainId()]);
+    if (BigInt(walletChain as string) !== BigInt(siteChain)) {
+      throw new Error("MetaMask is on a different Starknet network. Switch the network in MetaMask's Starknet Snap and try again.");
+    }
+    setAccount(acc);
+    setWallet({ request: api.request });
+    setAddress(normalizeAddress(acc.address));
+    acc.onChange((change) => {
+      const next = change.accounts?.[0]?.address;
+      if (next) setAddress(normalizeAddress(next));
+      else if (change.accounts) {
+        setAccount(null);
+        setAddress(null);
+      }
+    });
+  }, []);
+
   const connect = useCallback(async (id: string, silent = false) => {
-    const w = injectedWallets().find((x) => x.id === id);
-    if (!w) return;
     setConnecting(true);
     setError(null);
     try {
-      const acc = silent
-        ? await WalletAccount.connectSilent(provider, w.raw as never)
-        : await WalletAccount.connect(provider, w.raw as never);
-      if (!acc.address || BigInt(acc.address) === 0n) throw new Error("Wallet did not return an account");
-      setAccount(acc);
-      setWallet(w.raw as RawWallet);
-      setAddress(normalizeAddress(acc.address));
+      if (id === METAMASK_ID) {
+        await connectMetaMask(silent);
+      } else {
+        const w = injectedWallets().find((x) => x.id === id);
+        if (!w) return;
+        const acc = silent
+          ? await WalletAccount.connectSilent(provider, w.raw as never)
+          : await WalletAccount.connect(provider, w.raw as never);
+        if (!acc.address || BigInt(acc.address) === 0n) throw new Error("Wallet did not return an account");
+        setAccount(acc);
+        setWallet(w.raw as RawWallet);
+        setAddress(normalizeAddress(acc.address));
+        acc.onAccountChange((accounts?: string[]) => {
+          if (accounts && accounts[0]) setAddress(normalizeAddress(accounts[0]));
+          else {
+            setAccount(null);
+            setAddress(null);
+          }
+        });
+      }
       localStorage.setItem(STORAGE_KEY, id);
-      acc.onAccountChange((accounts?: string[]) => {
-        if (accounts && accounts[0]) setAddress(normalizeAddress(accounts[0]));
-        else {
-          setAccount(null);
-          setAddress(null);
-        }
-      });
       setModal(false);
     } catch (e) {
       if (!silent) setError(e instanceof Error ? e.message : "Could not connect");
     } finally {
       setConnecting(false);
     }
-  }, []);
+  }, [connectMetaMask]);
 
   useEffect(() => {
     const last = localStorage.getItem(STORAGE_KEY);
@@ -92,6 +154,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setWallets(injectedWallets());
     setError(null);
     setModal(true);
+    void findMetaMask().then((mm) => {
+      if (!mm) return;
+      setWallets((ws) =>
+        ws.some((w) => w.id === METAMASK_ID)
+          ? ws
+          : [...ws, { id: METAMASK_ID, name: "MetaMask", icon: mm.info.icon, note: "via Starknet Snap", raw: null }],
+      );
+    });
   }, []);
 
   const disconnect = useCallback(() => {
@@ -109,20 +179,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       {modal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setModal(false)}>
           <div role="dialog" aria-modal="true" aria-label="Connect wallet" className="card w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-lg font-bold">Connect a Starknet wallet</h2>
+            <h2 className="text-lg font-bold">Connect a wallet</h2>
             <p className="mt-1 text-sm text-muted">Stork never sees your keys. You approve every transaction in your wallet.</p>
             <div className="mt-5 flex flex-col gap-2">
               {wallets.map((w) => (
                 <button key={w.id} className="btn btn-ghost justify-start" disabled={connecting} onClick={() => connect(w.id)}>
                   {typeof w.icon === "string" && w.icon.startsWith("data:image") ? <img src={w.icon} alt="" width={20} height={20} /> : null}
                   {w.name}
+                  {w.note && <span className="ml-auto text-xs font-normal text-muted">{w.note}</span>}
                 </button>
               ))}
               {wallets.length === 0 && (
                 <div className="rounded-2xl border border-line p-4 text-sm text-muted">
                   No Starknet wallet found in this browser. Install{" "}
                   <a className="text-coral underline" href="https://www.ready.co/" target="_blank" rel="noreferrer">Ready</a> or{" "}
-                  <a className="text-coral underline" href="https://braavos.app/" target="_blank" rel="noreferrer">Braavos</a>, then reload.
+                  <a className="text-coral underline" href="https://braavos.app/" target="_blank" rel="noreferrer">Braavos</a>, then reload. MetaMask on a computer also works.
                 </div>
               )}
             </div>
