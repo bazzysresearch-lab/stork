@@ -35,9 +35,9 @@ export default function HomePage() {
           Buy with SOL, straight from Phantom
         </p>
         <h1 className="hero-title mt-6 text-[42px] sm:text-[68px]">
-          Launch any coin on Starknet.
+          Launch any coin on Starknet
           <br />
-          <span className="grad-text">Buy with SOL.</span>
+          <span className="grad-text">with Solana.</span>
         </h1>
         <p className="mx-auto mt-5 max-w-xl text-base text-white/70 sm:text-lg">
           Create a coin in one step. It trades from the first second with locked liquidity, and Solana users buy it with the SOL they already have.

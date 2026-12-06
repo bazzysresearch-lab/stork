@@ -9,7 +9,7 @@ import { WalletProvider } from "@/components/Wallet";
 import { PREVIEW_MODE } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: "Solark · Launch any coin on Starknet, buy with SOL",
+  title: "Solark · Launch any coin on Starknet with Solana",
   description: "Launch any coin on Starknet, buy with SOL, straight from Phantom. No Starknet wallet, no bridge page. Liquidity is locked on Ekubo from the first second.",
 };
 
