@@ -70,7 +70,10 @@ export default function LaunchPage() {
   }, [balances.data, cfg, quote, preview, feeMeta.symbol, feeMeta.decimals]);
 
   const maxPct = cfg ? Number(cfg.creatorMaxInitialBuyBps) / 100 : 5;
-  const tooBig = !!preview && preview.pct > maxPct;
+  // The pool's start price is rounded to Ekubo's tick spacing, so the real fill can be up to ~2.5%
+  // larger than this estimate. Keep a margin so a buy shown as allowed never hits the contract's cap.
+  const safePct = maxPct * 0.97;
+  const tooBig = !!preview && preview.pct > safePct;
   const imageOk = image === "" || !!safeUrl(image);
   const valid = name.trim().length >= 2 && name.length <= 32 && /^[A-Za-z0-9]{2,10}$/.test(symbol) && !!quote && !tooBig && imageOk && !uploading;
 
@@ -158,7 +161,7 @@ export default function LaunchPage() {
             </div>
             {preview && preview.out > 0n && (
               <p className={`mt-1 text-sm ${tooBig ? "text-down" : "text-muted"}`}>
-                You get about {compact(toNumber(preview.out))} {symbol.toUpperCase() || "tokens"} ({preview.pct.toFixed(2)}% of supply){tooBig ? `. The limit is ${maxPct}%.` : ""}
+                You get about {compact(toNumber(preview.out))} {symbol.toUpperCase() || "tokens"} ({preview.pct.toFixed(2)}% of supply){tooBig ? `. Keep it under ${safePct.toFixed(2)}% (the limit is ${maxPct}%).` : ""}
               </p>
             )}
           </div>

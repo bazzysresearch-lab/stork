@@ -49,9 +49,11 @@ export function collectAndClaimCalls(tokens: string[], feeTokens: string[]): Cal
 
 export function txError(e: unknown): string {
   const msg = e instanceof Error ? e.message : String(e);
+  if (/reject|abort|cancel/i.test(msg)) return "Transaction cancelled in wallet";
+  if (/CLEAR_AT_LEAST_MINIMUM|slippage/i.test(msg)) return "The price moved before your trade landed. Try again, or allow more slippage";
+  if (/creator buy too large/i.test(msg)) return "Your first buy is over the limit. Make it a little smaller";
   const m = msg.match(/STORK: [a-z ()]+/i);
   if (m) return m[0].replace("STORK: ", "").replace(/^./, (c) => c.toUpperCase());
-  if (/reject|abort|cancel/i.test(msg)) return "Transaction cancelled in wallet";
   if (/insufficient|exceed.*balance|u256_sub/i.test(msg)) return "Not enough balance for this trade";
   const clean = msg.replace(/stork[:_ ]*/gi, "");
   return clean.length > 140 ? clean.slice(0, 140) + "…" : clean;
