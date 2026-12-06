@@ -20,15 +20,28 @@ function selfOrigin(req: Request): string {
 }
 
 /** Lets the job call itself on a login-protected preview; production (solark.fun) needs nothing. */
-function hop(url: string) {
+async function hop(url: string) {
   const headers: Record<string, string> = {};
   if (process.env.VERCEL_ENV === "preview" && process.env.VERCEL_AUTOMATION_BYPASS_SECRET) headers["x-vercel-protection-bypass"] = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
-  return fetch(url, { method: "POST", headers, signal: AbortSignal.timeout(20_000) });
+  // a deploy or a cold start can drop one call: retry until the next link accepts
+  for (let i = 0; i < 5; i++) {
+    const res = await fetch(url, { method: "POST", headers, signal: AbortSignal.timeout(20_000) }).catch(() => null);
+    if (res && res.status === 202) return;
+    console.error("autolaunch handover attempt failed", res?.status);
+    await new Promise((r) => setTimeout(r, 3000 * (i + 1)));
+  }
+  throw new Error("handover failed 5 times");
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    return Response.json(await status(), { headers: { "cache-control": "no-store" } });
+    const st = await status();
+    // watchdog: anyone looking at the status revives a chain that died (deploys can cut one)
+    if (st.enabled && !st.done && !st.running) {
+      const origin = selfOrigin(req);
+      after(() => hop(`${origin}/api/autolaunch`).catch((e) => console.error("autolaunch revive failed", e)));
+    }
+    return Response.json(st, { headers: { "cache-control": "no-store" } });
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
