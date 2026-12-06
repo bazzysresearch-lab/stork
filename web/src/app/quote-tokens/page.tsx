@@ -36,7 +36,7 @@ export default function QuoteTokensPage() {
                   <td className="px-5 py-3"><span className="flex items-center gap-2 font-bold"><span className="h-2.5 w-2.5 rounded-full" style={{ background: q.meta.color }} />{q.meta.symbol}<span className="font-normal text-muted">{q.meta.name}</span></span></td>
                   <td className="num px-3 py-3"><a className="hover:text-coral" href={`${EXPLORER}/contract/${q.address}`} target="_blank" rel="noreferrer">{shortAddress(q.address)}</a></td>
                   <td className="num px-3 py-3 text-right">{compact(start)} {q.meta.symbol}</td>
-                  <td className="num px-5 py-3 text-right">≈ {compact(start * 13.7)} {q.meta.symbol}</td>
+                  <td className="num px-5 py-3 text-right">≈ {compact(start * 14.7)} {q.meta.symbol}</td>
                 </tr>
               );
             })}

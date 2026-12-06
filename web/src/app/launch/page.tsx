@@ -192,7 +192,7 @@ export default function LaunchPage() {
           <dl className="mt-5 space-y-2.5 text-sm">
             <Row k="Supply" v="1,000,000,000" />
             <Row k="Starting market cap" v={preview && quote ? `${compact(preview.startMcap)} ${quote.meta.symbol}` : "…"} />
-            <Row k="Graduates at" v={preview && quote ? `≈ ${compact(preview.startMcap * 13.7)} ${quote.meta.symbol}` : "…"} />
+            <Row k="Graduates at" v={preview && quote ? `≈ ${compact(preview.startMcap * 14.7)} ${quote.meta.symbol}` : "…"} />
             <Row k="Trading fee" v={cfg ? `${Number(cfg.tradeFeeBps) / 100}%` : "…"} />
             <Row k="Your share of fees" v={cfg ? `${Number(cfg.creatorShareBps) / 100}%` : "…"} />
             <Row k="Launch fee" v={cfg ? `${formatUnits(cfg.creationFeeAmount, 18, 2)} STRK` : "…"} />
