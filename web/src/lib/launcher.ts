@@ -11,7 +11,7 @@ import { get, put } from "@vercel/blob";
 import { balanceOf, getConfig, getQuoteTokens, provider } from "./chain";
 import { AVNU_API, LAUNCHPAD_ADDRESS, NETWORK, SOLANA_RPC_URL, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
 import { tokensOutForQuoteIn } from "./curve";
-import { createTokenCalls } from "./tx";
+import { createTokenCalls, txError } from "./tx";
 
 export const STRK = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
 /** Hyperlane SOL on Starknet mainnet. Only used to price SOL in STRK through AVNU (mainnet prices, on every network). */
@@ -397,7 +397,7 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
     if (Date.now() > order.exp + 60_000) throw new Error("price expired");
     launched = await launch(order);
   } catch (e) {
-    const reason = e instanceof Error ? e.message : String(e);
+    const reason = txError(e).slice(0, 160);
     try {
       const refundSig = await refund(order.solana, paid.lamports);
       const r: Result = { status: "refunded", reason, refundSig, at: Date.now() };
