@@ -122,6 +122,7 @@ pub mod StorkLaunchpad {
         pub virtual_quote_reserve: u256,
         pub virtual_token_reserve: u256,
         pub timestamp: u64,
+        pub buy_limit: bool,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -395,7 +396,8 @@ pub mod StorkLaunchpad {
                     * self.creator_max_initial_buy_bps.read()
                     / curve::BPS;
                 assert(tokens_out <= cap, Errors::CREATOR_CAP);
-            } else if get_block_timestamp() < c.launched_at + self.snipe_window_secs.read() {
+            } else if c.buy_limit
+                && get_block_timestamp() < c.launched_at + self.snipe_window_secs.read() {
                 let cap = curve::TOTAL_SUPPLY * self.snipe_max_buy_bps.read() / curve::BPS;
                 assert(tokens_out <= cap, Errors::SNIPE_CAP);
             }
@@ -548,6 +550,7 @@ pub mod StorkLaunchpad {
             quote: ContractAddress,
             initial_buy_quote: u256,
             min_tokens_out: u256,
+            buy_limit: bool,
         ) -> ContractAddress {
             assert(!self.launches_paused.read(), Errors::LAUNCHES_PAUSED);
             let config = self.quote_configs.read(quote);
@@ -594,6 +597,7 @@ pub mod StorkLaunchpad {
                         state: STATE_TRADING,
                         pool_fee: 0,
                         pool_tick_spacing: 0,
+                        buy_limit,
                     },
                 );
             self.launches.push(token);
@@ -610,6 +614,7 @@ pub mod StorkLaunchpad {
                         virtual_quote_reserve: config.virtual_quote_reserve,
                         virtual_token_reserve: curve::VIRTUAL_TOKEN_RESERVE,
                         timestamp: now,
+                        buy_limit,
                     },
                 );
 

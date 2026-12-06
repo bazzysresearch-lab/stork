@@ -71,3 +71,5 @@ export const STORK_ANONYMIZER = process.env.NEXT_PUBLIC_ANONYMIZER_ADDRESS || ""
 
 /** Public address of the site. Used as the default website link for launched coins. */
 export const SITE_URL = "https://stork.solar";
+/** Stork's own X account. */
+export const X_URL = "https://x.com/Stork_solar";

@@ -49,6 +49,7 @@ function buildToken(i: number): TokenInfo {
     realQuote: quoteReserve - q.virtualQuote,
     tokensSold,
     launchedAt: now() - age * 60,
+    buyLimit: i % 3 !== 1,
     state: progress >= 100 ? "graduated" : "trading",
   };
 }

@@ -162,6 +162,7 @@ async function withCurve(l: Launched): Promise<TokenInfo> {
     realQuote: BigInt(c.real_quote),
     tokensSold: BigInt(c.tokens_sold),
     launchedAt: Number(c.launched_at),
+    buyLimit: Boolean(c.buy_limit),
     state: STATES[Number(c.state)] ?? "trading",
   };
 }

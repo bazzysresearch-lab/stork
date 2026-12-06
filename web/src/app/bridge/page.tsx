@@ -12,7 +12,8 @@ export default function BridgePage() {
 
   const src = useMemo(() => {
     const params = new URLSearchParams({
-      to: NETWORK === "mainnet" ? "STARKNET_MAINNET" : "STARKNET_SEPOLIA",
+      // Layerswap's app only serves mainnet routes; a testnet destination renders a blank frame
+      to: "STARKNET_MAINNET",
       toAsset: asset,
       actionButtonText: "Bridge to Starknet",
     });
@@ -29,6 +30,10 @@ export default function BridgePage() {
       </p>
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_300px]">
         <div className="card overflow-hidden p-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+            <p className="text-sm text-muted">{NETWORK === "mainnet" ? "Bridge not showing below?" : "The bridge sends to Starknet mainnet, not the Sepolia testnet this site is on."}</p>
+            <a className="btn btn-primary" href={src} target="_blank" rel="noreferrer">Open the bridge in a new tab</a>
+          </div>
           <iframe key={src} src={src} title="Layerswap bridge" width="100%" height={700} style={{ border: 0, borderRadius: 16, background: "#0b0b13" }} allow="clipboard-write" />
         </div>
         <aside className="space-y-4">

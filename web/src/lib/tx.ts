@@ -19,6 +19,7 @@ export function createTokenCalls(p: {
   quote: string;
   initialBuy: bigint;
   minTokensOut: bigint;
+  buyLimit: boolean;
   creationFeeToken: string;
   creationFeeAmount: bigint;
 }): Call[] {
@@ -38,6 +39,7 @@ export function createTokenCalls(p: {
       quote: p.quote,
       initial_buy_quote: p.initialBuy,
       min_tokens_out: p.minTokensOut,
+      buy_limit: p.buyLimit,
     }),
   );
   return calls;

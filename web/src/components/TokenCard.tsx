@@ -13,6 +13,18 @@ export function QuoteBadge({ symbol, color }: { symbol: string; color: string })
   );
 }
 
+/** Shows whether the creator kept the launch buy limit on for this coin. */
+export function BuyLimitBadge({ on, pct = 2 }: { on: boolean; pct?: number }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-semibold ${on ? "border-line text-muted" : "border-coral/60 text-coral"}`}
+      title={on ? `Each buy is capped at ${pct}% of supply during the launch window.` : "The creator switched the launch buy limit off. Anyone can buy any size from the first block."}
+    >
+      {on ? `${pct}% buy limit: on` : `${pct}% buy limit: off`}
+    </span>
+  );
+}
+
 export function TokenCard({ token }: { token: TokenInfo }) {
   const pct = progressPct(token);
   return (
@@ -28,7 +40,10 @@ export function TokenCard({ token }: { token: TokenInfo }) {
         </div>
       </div>
       <div className="mt-4 flex items-center justify-between text-sm">
-        <QuoteBadge symbol={token.quoteMeta.symbol} color={token.quoteMeta.color} />
+        <span className="flex flex-wrap items-center gap-1.5">
+          <QuoteBadge symbol={token.quoteMeta.symbol} color={token.quoteMeta.color} />
+          <BuyLimitBadge on={token.buyLimit} />
+        </span>
         <span className="num font-semibold">
           {compact(marketCap(token))} <span className="text-muted">{token.quoteMeta.symbol} mcap</span>
         </span>

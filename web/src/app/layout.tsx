@@ -6,7 +6,7 @@ import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
 import { StorkMark } from "@/components/Brand";
 import { WalletButton, WalletProvider } from "@/components/Wallet";
-import { NETWORK, PREVIEW_MODE } from "@/lib/config";
+import { NETWORK, PREVIEW_MODE, X_URL } from "@/lib/config";
 
 export const metadata: Metadata = {
   title: "Stork · Launch a token on Starknet",
@@ -47,6 +47,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               </nav>
               <div className="ml-auto flex items-center gap-3">
                 {NETWORK !== "mainnet" && <span className="hidden rounded-full border border-line px-2.5 py-1 text-xs font-semibold text-muted sm:inline">Sepolia testnet</span>}
+                <a href={X_URL} target="_blank" rel="noreferrer" aria-label="Stork on X" title="Stork on X" className="flex h-9 w-9 items-center justify-center rounded-full border border-line text-muted transition-colors hover:border-white/40 hover:text-white">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+                </a>
                 <WalletButton />
               </div>
             </div>

@@ -24,6 +24,8 @@ export type TokenInfo = {
   realQuote: bigint;
   tokensSold: bigint;
   launchedAt: number;
+  /** True when the launch-window buy cap applies to this coin (creator's choice at launch). */
+  buyLimit: boolean;
   state: CurveState;
 };
 

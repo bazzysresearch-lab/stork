@@ -5,13 +5,13 @@
     "compiledClassHashLegacy": "0x6a2e90d8ae9233272054117cd92f068225b81f51fe4ccff3f4374404cf4c4d8"
   },
   "StorkLaunchpad": {
-    "classHash": "0x46afbc9c53d198cc05d2b86ceea80c82ed630b176911ad3ef700e9691045e97",
-    "compiledClassHash": "0xb528b1a6492a997bee77a0782c34c4cb0faf92d78b62bd22ac1cca366f55f5",
-    "compiledClassHashLegacy": "0xb172e41a4189664858d1a92dc608480028a1ac054312522be952559ba7e018"
+    "classHash": "0x23a7edb9f31c4cd15096e073d7b3e6cb7076aa12f67dd3d2875da390a949ccb",
+    "compiledClassHash": "0x3f3224176a86ff03eb38029c4a7035c0d0dc3dec7db23f0f74dd701f8e6b1e5",
+    "compiledClassHashLegacy": "0x4414ff44f19f69ffc278f192348d871c63e954f60c9d81d3f66192a77aa8502"
   },
   "StorkCurveAnonymizer": {
-    "classHash": "0x18a0c1ea84b834876fc56094a8b5f764a05c3b18a431b786dbea03311098f07",
-    "compiledClassHash": "0x2cec93ff67962081c300889935423d2a6f0b53fc8437fbc9266d3605c684bab",
-    "compiledClassHashLegacy": "0x522518de882e7234f526121f1933d3d8463b30b99105decde54d3ceb7694340"
+    "classHash": "0x27af7b68d3bda4b57853af4dcc1c986211c2ad904a8f4b7b84875f82f580950",
+    "compiledClassHash": "0x642232ffb58f29b5b6bbaa451e81d0a72edd787ff983734f9216eccffaa9f1d",
+    "compiledClassHashLegacy": "0x1ac23853fbbea5c39d6927716f63c8f10964deb9dc8cb2e42f7befd3bcbb199"
   }
 }

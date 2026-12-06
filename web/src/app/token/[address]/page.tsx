@@ -4,7 +4,7 @@ import Link from "next/link";
 import { use } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { PriceChart } from "@/components/PriceChart";
-import { QuoteBadge } from "@/components/TokenCard";
+import { BuyLimitBadge, QuoteBadge } from "@/components/TokenCard";
 import { TradePanel } from "@/components/TradePanel";
 import { getConfig, getToken, getTrades } from "@/lib/chain";
 import { EXPLORER, normalizeAddress } from "@/lib/config";
@@ -51,6 +51,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
               <h1 className="text-2xl font-extrabold tracking-tight">{t.name}</h1>
               <span className="num text-muted">${t.symbol}</span>
               <QuoteBadge symbol={sym} color={t.quoteMeta.color} />
+              <BuyLimitBadge on={t.buyLimit} />
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
               <button className="num hover:text-white" title="Copy contract address" onClick={() => navigator.clipboard.writeText(t.address)}>{shortAddress(t.address)} · copy</button>

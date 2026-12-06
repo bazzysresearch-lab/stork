@@ -27,6 +27,7 @@ export default function LaunchPage() {
   const [website, setWebsite] = useState(SITE_URL);
   const [quoteAddr, setQuoteAddr] = useState<string | null>(null);
   const [buy, setBuy] = useState("");
+  const [buyLimit, setBuyLimit] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +67,7 @@ export default function LaunchPage() {
         metadataUri: Object.keys(meta).length ? JSON.stringify(meta) : "",
         quote: quote.address,
         initialBuy: preview.gross,
+        buyLimit,
         minTokensOut: (preview.out * 97n) / 100n,
         creationFeeToken: cfg.creationFeeToken,
         creationFeeAmount: cfg.creationFeeAmount,
@@ -173,6 +175,13 @@ export default function LaunchPage() {
         <div className="card p-5 text-sm text-muted">
           <p className="font-semibold text-white">Launch protection</p>
           <p className="mt-1">For the first {cfg ? Math.round(cfg.snipeWindowSecs / 60) : 15} minutes each buy is capped at {cfg ? Number(cfg.snipeMaxBuyBps) / 100 : 2}% of supply, so bots cannot grab the whole curve in the first block.</p>
+          <label className="mt-3 flex cursor-pointer items-start gap-3">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#EC796B]" checked={buyLimit} onChange={(e) => setBuyLimit(e.target.checked)} />
+            <span>
+              <span className="font-semibold text-white">Keep the {cfg ? Number(cfg.snipeMaxBuyBps) / 100 : 2}% buy limit on</span>
+              <span className="mt-0.5 block">{buyLimit ? "Recommended. Your coin's card will show the limit as on." : "Off: anyone, including bots, can buy any size from the first block. Your coin's card will show the limit as off. This cannot be changed after launch."}</span>
+            </span>
+          </label>
         </div>
       </aside>
     </div>

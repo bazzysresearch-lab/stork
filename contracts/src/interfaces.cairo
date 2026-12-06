@@ -32,6 +32,9 @@ pub struct Curve {
     /// Ekubo pool parameters used at graduation (zero before)
     pub pool_fee: u128,
     pub pool_tick_spacing: u128,
+    /// True when the launch-window buy cap (anti-snipe) applies to this token. Chosen by the
+    /// creator at launch and fixed afterwards.
+    pub buy_limit: bool,
 }
 
 #[derive(Copy, Drop, Serde, PartialEq, Debug)]
@@ -57,6 +60,7 @@ pub trait IStorkLaunchpad<TState> {
     // ---- users ----
     /// Deploy a token and open its bonding curve against `quote`.
     /// If `initial_buy_quote` > 0 the creator buys first (approve quote + creation fee first).
+    /// `buy_limit` = true caps each buy during the launch window (anti-snipe); false opts out.
     fn create_token(
         ref self: TState,
         name: ByteArray,
@@ -65,6 +69,7 @@ pub trait IStorkLaunchpad<TState> {
         quote: ContractAddress,
         initial_buy_quote: u256,
         min_tokens_out: u256,
+        buy_limit: bool,
     ) -> ContractAddress;
     /// Buy with `quote_in` (gross, fee included). Any unneeded quote is not taken.
     fn buy(ref self: TState, token: ContractAddress, quote_in: u256, min_tokens_out: u256) -> u256;
