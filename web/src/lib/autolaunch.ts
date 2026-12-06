@@ -278,3 +278,41 @@ export async function status() {
     coins: AUTO_COINS.map((c, i) => ({ ...c, image: `/pqc/${c.key}.png`, launched: s.launched.find((l) => l.i === i) ?? null })),
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// one approved test buy (Baz, 2026-12-06): 1 STRK of HVAULT from this wallet, 10% slippage.
+// Runs once ever: a create-only lock in Blob guards it.
+// ---------------------------------------------------------------------------------------------
+
+const TEST_BUY = { token: "0x056adbd502c3442b5be5f556d99d7925f78aa0c991a02f4598413f2cde9c5754", strk: 10n ** 18n, slippagePct: 10n };
+
+export async function testBuyOnce(): Promise<{ status: string; tx?: string; at?: number; error?: string }> {
+  const path = `${base()}/testbuy-hvault.json`;
+  const prev = await get(path, { access: "public", useCache: false }).then((r) => (r ? new Response(r.stream).json() : null)).catch(() => null);
+  if (prev) return prev as { status: string };
+  if (!enabled() || DRY) return { status: "off" };
+  try {
+    await put(path, JSON.stringify({ status: "sending", at: Date.now() }), { access: "public", addRandomSuffix: false, allowOverwrite: false, contentType: "application/json" });
+  } catch {
+    return { status: "already started" };
+  }
+  try {
+    const { getToken } = await import("./chain");
+    const { ekuboSwapCalls, poolFeeOf } = await import("./ekubo");
+    const { tokensOutForQuoteIn } = await import("./curve");
+    const t = await getToken(TEST_BUY.token);
+    if (!t?.poolKey || BigInt(t.quote) !== BigInt(STRK)) throw new Error("HVAULT pool not found");
+    const fee = poolFeeOf(TEST_BUY.strk, t.poolKey);
+    const out = tokensOutForQuoteIn(t.quoteReserve, t.tokenReserve, TEST_BUY.strk - fee);
+    const minOut = (out * (100n - TEST_BUY.slippagePct)) / 100n;
+    const { transaction_hash } = await account().execute(ekuboSwapCalls(t.poolKey, STRK, t.address, TEST_BUY.strk, minOut), { tip: 0n });
+    const r = (await Promise.race([rpc.waitForTransaction(transaction_hash, { retryInterval: 2000 }), sleep(90_000).then(() => null)]).catch(() => null)) as Receipt | null;
+    const res = { status: r ? (r.execution_status === "REVERTED" ? "reverted" : "done") : "sent", tx: transaction_hash, at: Date.now(), error: r?.revert_reason?.slice(0, 200) };
+    await put(path, JSON.stringify(res), { access: "public", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
+    return res;
+  } catch (e) {
+    const res = { status: "failed", at: Date.now(), error: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
+    await put(path, JSON.stringify(res), { access: "public", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
+    return res;
+  }
+}
