@@ -47,18 +47,37 @@ export async function solBalance(owner: string): Promise<bigint> {
   return BigInt(await new Connection(browserSolanaRpc(), "confirmed").getBalance(new PublicKey(owner)));
 }
 
-/** A plain SOL transfer, approved in Phantom. Returns the Solana signature. */
-export async function sendSol(from: string, to: string, lamports: bigint): Promise<string> {
+/**
+ * Signs a simple SOL payment in Phantom and sends it through our own RPC, the way Phantom asks
+ * apps to: explicit compute limits, a simulation before the popup, signTransaction (not
+ * signAndSendTransaction), then submit with preflight. Phantom warns about apps whose
+ * transactions it cannot predict; this keeps ours plain and predictable.
+ */
+async function phantomPay(from: string, build: (payer: import("@solana/web3.js").PublicKey) => import("@solana/web3.js").TransactionInstruction[]): Promise<string> {
   const phantom = phantomProvider();
   if (!phantom) throw new Error("Phantom was not found in this browser");
-  const { Connection, PublicKey, SystemProgram, Transaction } = await import("@solana/web3.js");
+  const { ComputeBudgetProgram, Connection, PublicKey, Transaction } = await import("@solana/web3.js");
   const connection = new Connection(browserSolanaRpc(), "confirmed");
   const payer = new PublicKey(from);
-  const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports }));
+  const tx = new Transaction()
+    .add(ComputeBudgetProgram.setComputeUnitLimit({ units: 40_000 }))
+    .add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }))
+    .add(...build(payer));
   tx.feePayer = payer;
-  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
-  const { signature } = await phantom.signAndSendTransaction(tx);
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  const sim = await connection.simulateTransaction(tx);
+  if (sim.value.err) throw new Error("This payment would fail on Solana (not enough SOL?). Nothing was sent.");
+  const signed = await phantom.signTransaction(tx);
+  const signature = await connection.sendRawTransaction(signed.serialize(), { skipPreflight: false, preflightCommitment: "confirmed" });
+  void connection.confirmTransaction({ signature, blockhash, lastValidBlockHeight }, "confirmed").catch(() => undefined);
   return signature;
+}
+
+/** A plain SOL transfer, approved in Phantom. Returns the Solana signature. */
+export async function sendSol(from: string, to: string, lamports: bigint): Promise<string> {
+  const { PublicKey, SystemProgram } = await import("@solana/web3.js");
+  return phantomPay(from, (payer) => [SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports })]);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -148,16 +167,10 @@ const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 
 /** A SOL transfer that carries a memo (the launch order id), approved in Phantom. Returns the Solana signature. */
 export async function sendSolWithMemo(from: string, to: string, lamports: bigint, memo: string): Promise<string> {
-  const phantom = phantomProvider();
-  if (!phantom) throw new Error("Phantom was not found in this browser");
-  const { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } = await import("@solana/web3.js");
-  const connection = new Connection(browserSolanaRpc(), "confirmed");
-  const payer = new PublicKey(from);
-  const tx = new Transaction()
-    .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports }))
-    .add(new TransactionInstruction({ programId: new PublicKey(MEMO_PROGRAM), keys: [{ pubkey: payer, isSigner: true, isWritable: false }], data: (await import("buffer")).Buffer.from(memo, "utf8") }));
-  tx.feePayer = payer;
-  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
-  const { signature } = await phantom.signAndSendTransaction(tx);
-  return signature;
+  const { PublicKey, SystemProgram, TransactionInstruction } = await import("@solana/web3.js");
+  const { Buffer } = await import("buffer");
+  return phantomPay(from, (payer) => [
+    SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports }),
+    new TransactionInstruction({ programId: new PublicKey(MEMO_PROGRAM), keys: [{ pubkey: payer, isSigner: true, isWritable: false }], data: Buffer.from(memo, "utf8") }),
+  ]);
 }

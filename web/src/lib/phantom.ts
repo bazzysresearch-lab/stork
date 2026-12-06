@@ -26,7 +26,7 @@ export function hasPhantom(): boolean {
 export function phantomProvider() {
   const w = window as unknown as { phantom?: { solana?: unknown }; solana?: unknown };
   return (w.phantom?.solana ?? w.solana) as
-    | { publicKey: { toBase58(): string } | null; signAndSendTransaction(tx: unknown): Promise<{ signature: string }> }
+    | { publicKey: { toBase58(): string } | null; signAndSendTransaction(tx: unknown): Promise<{ signature: string }>; signTransaction<T>(tx: T): Promise<T> }
     | undefined;
 }
 
