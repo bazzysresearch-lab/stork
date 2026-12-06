@@ -8,6 +8,7 @@ import {
   RPC_URL,
   normalizeAddress,
   type QuoteMeta,
+  HIDDEN_TOKENS,
 } from "./config";
 import { PREVIEW_CONFIG, PREVIEW_QUOTES, previewToken, previewTokens, previewTrades } from "./preview";
 import type { CurveState, LaunchpadConfig, QuoteToken, TokenInfo, TokenMeta, Trade } from "./types";
@@ -170,7 +171,7 @@ async function withCurve(l: Launched): Promise<TokenInfo> {
 export async function listTokens(): Promise<TokenInfo[]> {
   if (PREVIEW_MODE) return previewTokens();
   const events = await allEvents([[SEL_LAUNCHED]]);
-  const launched = events.map(decodeLaunched).reverse();
+  const launched = events.map(decodeLaunched).filter((l) => !HIDDEN_TOKENS.has(l.address)).reverse();
   return Promise.all(launched.map(withCurve));
 }
 

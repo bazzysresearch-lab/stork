@@ -73,3 +73,19 @@ export const STORK_ANONYMIZER = process.env.NEXT_PUBLIC_ANONYMIZER_ADDRESS || ""
 export const SITE_URL = "https://stork.solar";
 /** Stork's own X account. */
 export const X_URL = "https://x.com/Stork_solar";
+
+/**
+ * Coins left out of the site's lists (explore, profile, counts). They still exist on-chain and
+ * their page still opens by direct link, so holders can trade. Add more, comma separated, with
+ * NEXT_PUBLIC_HIDDEN_TOKENS.
+ */
+export const HIDDEN_TOKENS = new Set(
+  [
+    // mainnet: first STORK launch, wrong X link in its metadata (creator's request, 2026-12-06)
+    "0x6be415cfac3f4a142ecd7b328b523ce846ccdb1c8a5545a5020a4d376ccc1da",
+    ...(process.env.NEXT_PUBLIC_HIDDEN_TOKENS || "").split(","),
+  ]
+    .map((a) => a.trim())
+    .filter(Boolean)
+    .map((a) => normalizeAddress(a)),
+);
