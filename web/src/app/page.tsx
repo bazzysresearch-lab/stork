@@ -2,18 +2,13 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { BuySteps } from "@/components/BuySteps";
 import { TokenCard } from "@/components/TokenCard";
 import { listTokens } from "@/lib/chain";
 import { useAsync } from "@/lib/hooks";
 import { marketCap } from "@/lib/metrics";
 
 type Sort = "new" | "top";
-
-const STEPS: [string, string][] = [
-  ["Connect Phantom", "Your Solana wallet is all you need. No Starknet wallet, no seed phrase, no bridge page."],
-  ["Pay with SOL", "Pick a coin, type an amount of SOL and approve. It crosses to Starknet in seconds."],
-  ["Hold or sell", "The coin sits in your own account. Sell any time and cash out back to SOL."],
-];
 
 export default function HomePage() {
   const tokens = useAsync(listTokens, [], 20000);
@@ -53,15 +48,9 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="mt-14 grid gap-4 sm:grid-cols-3">
-        {STEPS.map(([title, body], i) => (
-          <div key={title} className="card p-6">
-            <span className="num grid h-9 w-9 place-items-center rounded-full bg-white/[0.06] text-sm font-bold text-coral">{i + 1}</span>
-            <h2 className="mt-4 text-lg font-bold">{title}</h2>
-            <p className="mt-1.5 text-sm text-muted">{body}</p>
-          </div>
-        ))}
-      </section>
+      <div className="mt-16">
+        <BuySteps />
+      </div>
 
       <section id="explore" className="mt-16 scroll-mt-28">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
