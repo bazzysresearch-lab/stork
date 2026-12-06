@@ -5,6 +5,7 @@ import { use, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { PriceChart } from "@/components/PriceChart";
 import { BuyLimitBadge, LaunchTaxBadge, QuoteBadge } from "@/components/TokenCard";
+import { SolBuy } from "@/components/SolBuy";
 import { TradePanel } from "@/components/TradePanel";
 import { getConfig, getToken, getTrades } from "@/lib/chain";
 import { EXPLORER, normalizeAddress } from "@/lib/config";
@@ -105,6 +106,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
       </div>
 
       <aside className="space-y-4">
+        <SolBuy token={t} config={config.data} onDone={() => { token.reload(); }} />
         <TradePanel token={t} config={config.data} onDone={() => { token.reload(); }} />
         <div className="card p-5">
           <div className="flex items-baseline justify-between">

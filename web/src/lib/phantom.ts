@@ -2,7 +2,7 @@
 // The Solana key signs a short text message; a Starknet account contract checks that Ed25519
 // signature on chain. The site never sees a key. AnyStark is unaudited: testnet only for now.
 import { CallData, hash, stark, type Account, type Call } from "starknet";
-import { GAS_MODE, GAS_TOKEN, GAS_TOKEN_MAX, NETWORK, RPC_URL, normalizeAddress } from "./config";
+import { GAS_MODE, GAS_TOKEN, NETWORK, RPC_URL, STRK, USDC, normalizeAddress } from "./config";
 
 export type PhantomSession = {
   account: Account;
@@ -42,7 +42,7 @@ export async function connectPhantom(silent: boolean): Promise<PhantomSession> {
       classHash: core.resolveDeployClassHash({ chainId: NETWORK === "mainnet" ? core.CHAIN_IDS.mainnet : core.CHAIN_IDS.sepolia }),
       paymaster: {
         nodeUrl: `${window.location.origin}/api/paymaster`,
-        feeMode: GAS_MODE === "sponsored" ? { mode: "sponsored" } : { mode: "default", gasToken: GAS_TOKEN, maxFeeInGasToken: GAS_TOKEN_MAX },
+        feeMode: GAS_MODE === "sponsored" ? { mode: "sponsored" } : { mode: "default", gasToken: GAS_TOKEN, maxFeeInGasToken: GAS_TOKENS[0].max },
       },
       // shown to the user inside Phantom, above the transaction hash they sign
       signingLabel: `Solark: approve a Starknet ${NETWORK === "mainnet" ? "" : "testnet "}transaction`,
@@ -70,8 +70,34 @@ export async function connectPhantom(silent: boolean): Promise<PhantomSession> {
 // (the service's estimate leaves out the Ed25519 signature check), and the service answers
 // MAX_AMOUNT_TOO_LOW. The service accepts a larger signed amount and refunds what it does not
 // use in the same transaction (checked on Sepolia, 2026-12-06). So we sign GAS_HEADROOM times
-// the quote, never more than GAS_TOKEN_MAX, after checking that the calls are the ones we asked for.
+// the quote, never more than the token's cap, after checking that the calls are the ones we asked for.
 const GAS_HEADROOM = 3n;
+
+/**
+ * Tokens the account may repay gas in, with the most one transaction may spend and what to keep
+ * back when spending a whole balance. Both are accepted by the gas service on Sepolia and mainnet.
+ */
+export const GAS_TOKENS = [
+  { token: normalizeAddress(USDC), max: 2_000_000n, reserve: 400_000n },
+  { token: normalizeAddress(STRK), max: 30n * 10n ** 18n, reserve: 4n * 10n ** 18n },
+];
+
+/** How much of `token` to keep back for gas when a Phantom account spends its whole balance of it. */
+export function gasReserve(token: string): bigint {
+  return GAS_TOKENS.find((g) => BigInt(g.token) === BigInt(token))?.reserve ?? 0n;
+}
+
+/** Ask the next transaction to repay its gas in `token` (the token it is about to hold). Ignored if the gas service does not take it. */
+export function preferGasToken(account: unknown, token: string) {
+  (account as { gasHint?: string }).gasHint = token;
+}
+
+async function pickGasToken(account: Patched & { gasHint?: string; callContract?: unknown }, balance: (token: string) => Promise<bigint>) {
+  const hint = account.gasHint && GAS_TOKENS.find((g) => BigInt(g.token) === BigInt(account.gasHint!));
+  if (hint) return hint;
+  for (const g of GAS_TOKENS) if ((await balance(g.token).catch(() => 0n)) > 0n) return g;
+  return GAS_TOKENS[0];
+}
 
 type TypedCall = { To: string; Selector: string; Calldata: string[] };
 type Prepared = {
@@ -91,7 +117,9 @@ type Patched = {
 
 function patchGasRepayment(account: Patched) {
   account.submitSponsored = async (calls, _feeMode, deployment) => {
-    const parameters = { version: "0x1", feeMode: { mode: "default", gasToken: GAS_TOKEN } };
+    const { balanceOf } = await import("./chain");
+    const gas = await pickGasToken(account, (t) => balanceOf(t, account.address));
+    const parameters = { version: "0x1", feeMode: { mode: "default", gasToken: gas.token } };
     const invoke = { userAddress: account.address, calls };
     const type = deployment ? "deploy_and_invoke" : "invoke";
     const prepared = await account.paymaster.buildTransaction(deployment ? { type, deployment, invoke } : { type, invoke }, parameters);
@@ -115,7 +143,7 @@ function patchGasRepayment(account: Patched) {
     const repayData = CallData.toCalldata(repay.Calldata);
     const quoted = BigInt(prepared.fee.suggested_max_fee_in_gas_token);
     if (
-      BigInt(repay.To) !== BigInt(GAS_TOKEN) ||
+      BigInt(repay.To) !== BigInt(gas.token) ||
       BigInt(repay.Selector) !== BigInt(hash.getSelectorFromName("transfer")) ||
       repayData.length !== 3 ||
       BigInt(repayData[1]) !== quoted ||
@@ -123,8 +151,8 @@ function patchGasRepayment(account: Patched) {
     ) {
       throw new Error("The gas service asked for an unexpected fee payment. Nothing was signed.");
     }
-    if (quoted > GAS_TOKEN_MAX) throw new Error("The network fee is unusually high right now. Nothing was signed. Try again in a few minutes.");
-    const signed = quoted * GAS_HEADROOM > GAS_TOKEN_MAX ? GAS_TOKEN_MAX : quoted * GAS_HEADROOM;
+    if (quoted > gas.max) throw new Error("The network fee is unusually high right now. Nothing was signed. Try again in a few minutes.");
+    const signed = quoted * GAS_HEADROOM > gas.max ? gas.max : quoted * GAS_HEADROOM;
     // change only the amount, leaving every other value exactly as the service wrote it
     repay.Calldata[1] = "0x" + signed.toString(16);
 

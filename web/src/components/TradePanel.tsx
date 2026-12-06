@@ -8,6 +8,7 @@ import { CURVE_SUPPLY, EKUBO_APP, PREVIEW_MODE, USDC } from "@/lib/config";
 import { feeOf, quoteOutForTokensIn, tokensOutForQuoteIn } from "@/lib/curve";
 import { formatUnits, parseUnits } from "@/lib/format";
 import { protectedAvailable, protectedBalances, protectedCurveTrade, protectedEkuboSwap, shield, strk20Error, unshield } from "@/lib/strk20";
+import { gasReserve, preferGasToken } from "@/lib/phantom";
 import { buyCalls, graduateCall, sellCalls, txError } from "@/lib/tx";
 import type { LaunchpadConfig, TokenInfo } from "@/lib/types";
 
@@ -191,6 +192,8 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         await finish(hash, `${side === "buy" ? "Bought" : "Sold"} ${token.symbol} from your protected balance`);
       }, strk20Error);
     }
+    // a Phantom account repays gas in a token: use the one this trade leaves it holding
+    if (kind === "solana") preferGasToken(account, token.quote);
     const calls = side === "buy" ? buyCalls(token.address, token.quote, quote.raw, minOut) : sellCalls(token.address, quote.raw, minOut);
     return guard(async () => finish((await account.execute(calls)).transaction_hash, `${side === "buy" ? "Bought" : "Sold"} ${token.symbol}`), txError);
   }
@@ -210,7 +213,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
         <div className="flex justify-between text-xs text-muted">
           <label htmlFor="amount">Amount</label>
           {address && (
-            <button className="num hover:text-white" onClick={() => setAmount(formatUnits(balance, inDecimals, 6).replace(/,/g, ""))}>
+            <button className="num hover:text-white" onClick={() => { const keep = kind === "solana" && side === "buy" ? gasReserve(inToken) : 0n; setAmount(formatUnits(balance > keep ? balance - keep : 0n, inDecimals, 6).replace(/,/g, "")); }}>
               {protectedOn ? "Protected" : "Balance"}: {formatUnits(balance, inDecimals, 4)}
             </button>
           )}
