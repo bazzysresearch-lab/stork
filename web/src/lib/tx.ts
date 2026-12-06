@@ -53,5 +53,6 @@ export function txError(e: unknown): string {
   if (m) return m[0].replace("STORK: ", "").replace(/^./, (c) => c.toUpperCase());
   if (/reject|abort|cancel/i.test(msg)) return "Transaction cancelled in wallet";
   if (/insufficient|exceed.*balance|u256_sub/i.test(msg)) return "Not enough balance for this trade";
-  return msg.length > 140 ? msg.slice(0, 140) + "…" : msg;
+  const clean = msg.replace(/stork[:_ ]*/gi, "");
+  return clean.length > 140 ? clean.slice(0, 140) + "…" : clean;
 }

@@ -9,8 +9,8 @@ import { WalletProvider } from "@/components/Wallet";
 import { PREVIEW_MODE } from "@/lib/config";
 
 export const metadata: Metadata = {
-  title: "Solark · Launch a coin anyone can buy with SOL",
-  description: "Launch a coin on Starknet that Solana users can buy with SOL, straight from Phantom. No Starknet wallet, no bridge page. Liquidity is locked on Ekubo from the first second.",
+  title: "Solark · Launch any coin on Starknet, buy with SOL",
+  description: "Launch any coin on Starknet, buy with SOL, straight from Phantom. No Starknet wallet, no bridge page. Liquidity is locked on Ekubo from the first second.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

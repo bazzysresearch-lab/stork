@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
-import { KNOWN_QUOTES, PREVIEW_MODE, SITE_URL, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
+import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
 import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { useAsync } from "@/lib/hooks";
@@ -24,7 +24,7 @@ export default function LaunchPage() {
   const [uploading, setUploading] = useState(false);
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
-  const [website, setWebsite] = useState(SITE_URL);
+  const [website, setWebsite] = useState("");
   const [quoteAddr, setQuoteAddr] = useState<string | null>(null);
   const [buy, setBuy] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,7 +85,7 @@ export default function LaunchPage() {
       if (description) meta.description = description.trim();
       if (twitter) meta.twitter = twitter.trim();
       if (telegram) meta.telegram = telegram.trim();
-      meta.website = website.trim() || SITE_URL;
+      if (website.trim()) meta.website = website.trim();
       const calls = createTokenCalls({
         name: name.trim(),
         symbol: symbol.toUpperCase(),
@@ -122,7 +122,7 @@ export default function LaunchPage() {
             </div>
             <div>
               <label className="label" htmlFor="symbol">Ticker</label>
-              <input id="symbol" className="input num uppercase" maxLength={10} placeholder="BSTORK" value={symbol} onChange={(e) => setSymbol(e.target.value.replace(/[^A-Za-z0-9]/g, ""))} />
+              <input id="symbol" className="input num uppercase" maxLength={10} placeholder="SDOG" value={symbol} onChange={(e) => setSymbol(e.target.value.replace(/[^A-Za-z0-9]/g, ""))} />
             </div>
           </div>
           <div>
@@ -168,7 +168,7 @@ export default function LaunchPage() {
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               <input className="input" aria-label="X link" placeholder="https://x.com/…" value={twitter} onChange={(e) => setTwitter(e.target.value)} />
               <input className="input" aria-label="Telegram link" placeholder="https://t.me/…" value={telegram} onChange={(e) => setTelegram(e.target.value)} />
-              <input className="input" aria-label="Website" placeholder={SITE_URL} value={website} onChange={(e) => setWebsite(e.target.value)} />
+              <input className="input" aria-label="Website" placeholder="https://…" value={website} onChange={(e) => setWebsite(e.target.value)} />
             </div>
           </details>
 
