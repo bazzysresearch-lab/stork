@@ -105,7 +105,7 @@ export function FlywheelPanel() {
                 <span className="num">
                   {e.kind === "burn" && `${n(e.amount, dec, 0)} $SOLARK burned`}
                   {e.kind === "buy" && `${n(e.sol, 9, 4)} SOL → ${n(e.amount, dec, 0)} $SOLARK`}
-                  {e.kind === "in" && `${n(e.sol, 9, 4)} SOL arrived from fees`}
+                  {e.kind === "in" && `${n(e.sol, 9, 4)} SOL received`}
                 </span>
                 <span className="ml-auto text-xs text-muted">{ago(e.at)}</span>
                 <a className="text-xs text-coral hover:underline" href={`https://solscan.io/tx/${e.sig}`} target="_blank" rel="noreferrer">View</a>
