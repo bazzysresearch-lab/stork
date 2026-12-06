@@ -17,7 +17,7 @@ export type AutoCoin = {
 
 export const SOLARK_X = "https://x.com/solarkdotfun";
 /** the batch the job runs now; the first batch (pqc-2026-12) is kept below as PQC_BATCH_1 for the record */
-export const AUTO_SET = "starknet-2026-12-b3";
+export const AUTO_SET = "launchy-style-2026-12-b4";
 
 export const PQC_BATCH_1: AutoCoin[] = [
   {
@@ -193,7 +193,7 @@ export const DEGEN_BATCH_2: AutoCoin[] = [
 ];
 
 // batch 3 (Baz, 2026-12-06 22:43 Beirut: memes about the Starknet community moving forward), messy degen style
-export const AUTO_COINS: AutoCoin[] = [
+export const STARKNET_BATCH_3: AutoCoin[] = [
   {
     key: "wesoback",
     name: "we so back",
@@ -257,4 +257,13 @@ export const AUTO_COINS: AutoCoin[] = [
     source: "https://www.theblock.co/news/ecosystems/2026-12-03-starkware-pitches-quantum-resistant-vault-replace-ethereum-starknets-settlement-layer-449655",
     image: "/c/vaultszn.jpg",
   },
+];
+
+// batch 4 (Baz, 2026-12-06 23:06 Beirut: "copy some launches from starklaunchy.fun"): Launchy feel
+// (Title-case animal meme names, short tickers, photo pfps, no description/socials), own names + images.
+export const AUTO_COINS: AutoCoin[] = [
+  { key: "shades", name: "Shades", symbol: "SHADES", description: "", source: "", image: "/c/shades.jpg", noX: true, noSite: true },
+  { key: "goosey", name: "Goosey", symbol: "GOOSEY", description: "", source: "", image: "/c/goosey.jpg", noX: true, noSite: true },
+  { key: "toadly", name: "Toadly", symbol: "TOADLY", description: "", source: "", image: "/c/toadly.jpg", noX: true, noSite: true },
+  { key: "pupperoni", name: "Pupperoni", symbol: "PUPRONI", description: "", source: "", image: "/c/pupperoni.jpg", noX: true, noSite: true },
 ];
