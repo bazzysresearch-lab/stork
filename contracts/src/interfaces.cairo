@@ -87,7 +87,9 @@ pub trait IStorkLaunchpad<TState> {
     fn get_quote_tokens(self: @TState) -> Array<ContractAddress>;
     fn get_launch_count(self: @TState) -> u64;
     fn get_launch(self: @TState, index: u64) -> ContractAddress;
-    fn get_creator_fees(self: @TState, creator: ContractAddress, fee_token: ContractAddress) -> u256;
+    fn get_creator_fees(
+        self: @TState, creator: ContractAddress, fee_token: ContractAddress,
+    ) -> u256;
     fn get_treasury_fees(self: @TState, fee_token: ContractAddress) -> u256;
     fn get_config(self: @TState) -> LaunchpadConfig;
     /// True for contracts (e.g. the STRK20 privacy pool) that may hold and move a token before
@@ -102,10 +104,7 @@ pub trait IStorkLaunchpad<TState> {
     fn set_creation_fee(ref self: TState, fee_token: ContractAddress, amount: u256);
     fn set_trade_fee(ref self: TState, trade_fee_bps: u256, creator_share_bps: u256);
     fn set_anti_snipe(
-        ref self: TState,
-        window_secs: u64,
-        max_buy_bps: u256,
-        creator_max_initial_buy_bps: u256,
+        ref self: TState, window_secs: u64, max_buy_bps: u256, creator_max_initial_buy_bps: u256,
     );
     fn set_pool_params(ref self: TState, pool_fee: u128, tick_spacing: u128);
     fn set_token_class_hash(ref self: TState, class_hash: ClassHash);

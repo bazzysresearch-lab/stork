@@ -40,7 +40,9 @@ pub mod StorkCurveAnonymizer {
     use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
     use starknet::{ContractAddress, get_caller_address, get_contract_address};
-    use crate::interfaces::{IStorkLaunchpadDispatcher, IStorkLaunchpadDispatcherTrait, STATE_TRADING};
+    use crate::interfaces::{
+        IStorkLaunchpadDispatcher, IStorkLaunchpadDispatcherTrait, STATE_TRADING,
+    };
     use super::{IStorkCurveAnonymizer, OpenNoteDeposit};
 
     pub mod Errors {

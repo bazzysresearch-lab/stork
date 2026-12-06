@@ -13,7 +13,10 @@ use stork::interfaces::{
     IStorkLaunchpadDispatcher, IStorkLaunchpadDispatcherTrait, STATE_COMPLETE, STATE_GRADUATED,
     STATE_TRADING,
 };
-use stork::mocks::{IMockERC20Dispatcher, IMockERC20DispatcherTrait, ITestSwapperDispatcher, ITestSwapperDispatcherTrait};
+use stork::mocks::{
+    IMockERC20Dispatcher, IMockERC20DispatcherTrait, ITestSwapperDispatcher,
+    ITestSwapperDispatcherTrait,
+};
 use stork::token::{IStorkTokenDispatcher, IStorkTokenDispatcherTrait};
 
 const E18: u256 = 1_000_000_000_000_000_000;
@@ -113,7 +116,9 @@ fn setup() -> Setup {
 
 fn launch(s: Setup, initial_buy: u256) -> ContractAddress {
     start_cheat_caller_address(s.launchpad.contract_address, CREATOR());
-    let token = s.launchpad.create_token("Stork Test", "STT", "ipfs://meta", s.quote, initial_buy, 0);
+    let token = s
+        .launchpad
+        .create_token("Stork Test", "STT", "ipfs://meta", s.quote, initial_buy, 0);
     stop_cheat_caller_address(s.launchpad.contract_address);
     token
 }
@@ -325,7 +330,8 @@ fn test_full_curve_graduates_to_ekubo() {
 
     // launchpad keeps no curve quote beyond fees, and no tokens
     let held_quote = balance(s.quote, s.launchpad.contract_address);
-    let fees = s.launchpad.get_treasury_fees(s.quote) + s.launchpad.get_creator_fees(CREATOR(), s.quote);
+    let fees = s.launchpad.get_treasury_fees(s.quote)
+        + s.launchpad.get_creator_fees(CREATOR(), s.quote);
     assert(held_quote == fees, 'only fees left');
     assert(balance(token, s.launchpad.contract_address) == 0, 'no tokens left');
 
@@ -406,7 +412,9 @@ fn test_collect_pool_fees_after_graduation() {
     let pool_key = s.launchpad.get_pool_key(token);
 
     let swapper_class = declare("TestSwapper").unwrap().contract_class();
-    let (swapper_address, _) = swapper_class.deploy(@array![s.core.contract_address.into()]).unwrap();
+    let (swapper_address, _) = swapper_class
+        .deploy(@array![s.core.contract_address.into()])
+        .unwrap();
     let swapper = ITestSwapperDispatcher { contract_address: swapper_address };
 
     // Bob buys the token on Ekubo with quote
@@ -570,7 +578,8 @@ fn test_protected_buy_and_sell_on_curve() {
     assert(d.token == token && d.note_id == 'note1' && d.amount > 0, 'deposit');
     // the pool pulls the output with the allowance it was given
     start_cheat_caller_address(token, POOL());
-    IERC20Dispatcher { contract_address: token }.transfer_from(anon.contract_address, POOL(), d.amount.into());
+    IERC20Dispatcher { contract_address: token }
+        .transfer_from(anon.contract_address, POOL(), d.amount.into());
     stop_cheat_caller_address(token);
     assert(balance(token, POOL()) == d.amount.into(), 'pool holds tokens');
     assert(balance(s.quote, anon.contract_address) == 0, 'helper holds no quote');
@@ -584,7 +593,10 @@ fn test_protected_buy_and_sell_on_curve() {
     let d2 = *deposits.at(0);
     assert(d2.token == s.quote && d2.amount > 0, 'quote deposit');
     assert(
-        IERC20Dispatcher { contract_address: s.quote }.allowance(anon.contract_address, POOL()) == d2.amount.into(),
+        IERC20Dispatcher { contract_address: s.quote }
+            .allowance(anon.contract_address, POOL()) == d2
+            .amount
+            .into(),
         'pool approved',
     );
 }

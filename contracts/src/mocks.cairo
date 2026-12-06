@@ -58,7 +58,7 @@ pub trait ITestSwapper<TState> {
 #[starknet::contract]
 pub mod TestSwapper {
     use ekubo::components::util::{call_core_with_callback, consume_callback_data, handle_delta};
-    use ekubo::interfaces::core::{ICoreDispatcher, ILocker, ICoreDispatcherTrait, SwapParameters};
+    use ekubo::interfaces::core::{ICoreDispatcher, ICoreDispatcherTrait, ILocker, SwapParameters};
     use ekubo::types::i129::i129;
     use ekubo::types::keys::PoolKey;
     use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
@@ -96,7 +96,9 @@ pub mod TestSwapper {
             let core = ICoreDispatcher { contract_address: self.core.read() };
             let _: () = call_core_with_callback(
                 core,
-                @Data { payer: get_caller_address(), pool_key, amount, is_token1, sqrt_ratio_limit },
+                @Data {
+                    payer: get_caller_address(), pool_key, amount, is_token1, sqrt_ratio_limit,
+                },
             );
         }
     }

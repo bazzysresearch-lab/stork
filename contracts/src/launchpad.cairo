@@ -13,23 +13,25 @@
 
 #[starknet::contract]
 pub mod StorkLaunchpad {
+    use core::hash::HashStateTrait;
     use core::num::traits::{Sqrt, Zero};
     use core::poseidon::PoseidonTrait;
-    use core::hash::HashStateTrait;
     use ekubo::components::util::{call_core_with_callback, consume_callback_data, handle_delta};
     use ekubo::interfaces::core::{
         ICoreDispatcher, ICoreDispatcherTrait, ILocker, SwapParameters, UpdatePositionParameters,
     };
     use ekubo::math::max_liquidity::max_liquidity;
-    use ekubo::math::ticks::{max_sqrt_ratio, min_sqrt_ratio, sqrt_ratio_to_tick, tick_to_sqrt_ratio};
+    use ekubo::math::ticks::{
+        max_sqrt_ratio, min_sqrt_ratio, sqrt_ratio_to_tick, tick_to_sqrt_ratio,
+    };
     use ekubo::types::bounds::{Bounds, max_bounds};
     use ekubo::types::i129::i129;
     use ekubo::types::keys::PoolKey;
     use openzeppelin_access::ownable::OwnableComponent;
     use openzeppelin_interfaces::erc20::{IERC20Dispatcher, IERC20DispatcherTrait};
     use starknet::storage::{
-        Map, MutableVecTrait, StorageMapReadAccess, StorageMapWriteAccess,
-        StoragePointerReadAccess, StoragePointerWriteAccess, Vec, VecTrait,
+        Map, MutableVecTrait, StorageMapReadAccess, StorageMapWriteAccess, StoragePointerReadAccess,
+        StoragePointerWriteAccess, Vec, VecTrait,
     };
     use starknet::syscalls::deploy_syscall;
     use starknet::{
@@ -328,7 +330,12 @@ pub mod StorkLaunchpad {
             c
         }
 
-        fn split_fee(ref self: ContractState, creator: ContractAddress, fee_token: ContractAddress, fee: u256) {
+        fn split_fee(
+            ref self: ContractState,
+            creator: ContractAddress,
+            fee_token: ContractAddress,
+            fee: u256,
+        ) {
             if fee.is_zero() {
                 return;
             }
@@ -340,12 +347,16 @@ pub mod StorkLaunchpad {
         }
 
         /// Computes a buy. Returns (tokens_out, fee, gross_quote_used, completes_curve).
-        fn compute_buy(self: @ContractState, c: @Curve, quote_in: u256) -> (u256, u256, u256, bool) {
+        fn compute_buy(
+            self: @ContractState, c: @Curve, quote_in: u256,
+        ) -> (u256, u256, u256, bool) {
             let fee_bps = self.trade_fee_bps.read();
             let fee = curve::fee_of(quote_in, fee_bps);
             let net = quote_in - fee;
             let remaining = curve::CURVE_SUPPLY - *c.tokens_sold;
-            let tokens_out = curve::tokens_out_for_quote_in(*c.quote_reserve, *c.token_reserve, net);
+            let tokens_out = curve::tokens_out_for_quote_in(
+                *c.quote_reserve, *c.token_reserve, net,
+            );
             if tokens_out < remaining {
                 return (tokens_out, fee, quote_in, false);
             }
@@ -380,7 +391,9 @@ pub mod StorkLaunchpad {
             assert(tokens_out >= min_tokens_out, Errors::SLIPPAGE);
 
             if is_creator_initial_buy {
-                let cap = curve::TOTAL_SUPPLY * self.creator_max_initial_buy_bps.read() / curve::BPS;
+                let cap = curve::TOTAL_SUPPLY
+                    * self.creator_max_initial_buy_bps.read()
+                    / curve::BPS;
                 assert(tokens_out <= cap, Errors::CREATOR_CAP);
             } else if get_block_timestamp() < c.launched_at + self.snipe_window_secs.read() {
                 let cap = curve::TOTAL_SUPPLY * self.snipe_max_buy_bps.read() / curve::BPS;
@@ -423,7 +436,11 @@ pub mod StorkLaunchpad {
         }
 
         fn pool_key_for(
-            self: @ContractState, token: ContractAddress, quote: ContractAddress, fee: u128, tick_spacing: u128,
+            self: @ContractState,
+            token: ContractAddress,
+            quote: ContractAddress,
+            fee: u128,
+            tick_spacing: u128,
         ) -> PoolKey {
             let (token0, token1) = if token < quote {
                 (token, quote)
@@ -493,7 +510,9 @@ pub mod StorkLaunchpad {
                         .update_position(
                             pool_key,
                             UpdatePositionParameters {
-                                salt: 0, bounds, liquidity_delta: i129 { mag: liquidity, sign: false },
+                                salt: 0,
+                                bounds,
+                                liquidity_delta: i129 { mag: liquidity, sign: false },
                             },
                         );
                     d0 = d0 + delta.amount0;
@@ -665,7 +684,9 @@ pub mod StorkLaunchpad {
 
             let reserved = curve::TOTAL_SUPPLY - curve::CURVE_SUPPLY;
             let raised = c.real_quote;
-            let mut lp_tokens = curve::lp_tokens_for_price(raised, c.quote_reserve, c.token_reserve);
+            let mut lp_tokens = curve::lp_tokens_for_price(
+                raised, c.quote_reserve, c.token_reserve,
+            );
             if lp_tokens > reserved {
                 lp_tokens = reserved;
             }
@@ -800,7 +821,9 @@ pub mod StorkLaunchpad {
             self.pool_key_for(token, c.quote, fee, spacing)
         }
 
-        fn quote_buy(self: @ContractState, token: ContractAddress, quote_in: u256) -> (u256, u256, u256) {
+        fn quote_buy(
+            self: @ContractState, token: ContractAddress, quote_in: u256,
+        ) -> (u256, u256, u256) {
             let c = self.read_curve(token);
             if c.state != STATE_TRADING || quote_in.is_zero() {
                 return (0, 0, 0);
@@ -809,7 +832,9 @@ pub mod StorkLaunchpad {
             (tokens_out, fee, gross)
         }
 
-        fn quote_sell(self: @ContractState, token: ContractAddress, tokens_in: u256) -> (u256, u256) {
+        fn quote_sell(
+            self: @ContractState, token: ContractAddress, tokens_in: u256,
+        ) -> (u256, u256) {
             let c = self.read_curve(token);
             if c.state != STATE_TRADING || tokens_in.is_zero() || tokens_in > c.tokens_sold {
                 return (0, 0);
@@ -881,14 +906,20 @@ pub mod StorkLaunchpad {
         // ---- admin ----
 
         fn set_quote_config(
-            ref self: ContractState, quote: ContractAddress, enabled: bool, virtual_quote_reserve: u256,
+            ref self: ContractState,
+            quote: ContractAddress,
+            enabled: bool,
+            virtual_quote_reserve: u256,
         ) {
             self.ownable.assert_only_owner();
             assert(quote.is_non_zero(), Errors::ZERO_ADDRESS);
             if enabled {
                 assert(virtual_quote_reserve >= MIN_VIRTUAL_QUOTE, Errors::BAD_PARAM);
                 // keeps every curve/graduation product inside u256 and pool amounts inside u128
-                assert(virtual_quote_reserve < 0x100000000000000000000000000000_u256, Errors::BAD_PARAM);
+                assert(
+                    virtual_quote_reserve < 0x100000000000000000000000000000_u256,
+                    Errors::BAD_PARAM,
+                );
             }
             if !self.quote_known.read(quote) {
                 self.quote_known.write(quote, true);
