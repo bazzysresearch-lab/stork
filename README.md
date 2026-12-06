@@ -40,7 +40,13 @@ Copy `web/.env.example` to `web/.env.local` to point it at a deployment.
 
 ## Deploy (Sepolia first)
 
-Needs a funded Starknet account configured for `sncast`.
+The easy way: open `/admin` on the site, connect the wallet that should own the launchpad and press Deploy.
+The page declares the three classes, deploys the launchpad and the curve anonymizer, enables the quote
+tokens from `web/scripts/networks/<network>.json` and allowlists the STRK20 privacy pool. Run
+`node web/scripts/export-artifacts.mjs` after any contract change so the page ships the new classes.
+
+From a terminal instead: `node web/scripts/deploy.mjs address`, fund the printed address, then
+`node web/scripts/deploy.mjs deploy`. Or by hand with `sncast`, which needs a funded account:
 
 ```sh
 cd contracts && scarb build

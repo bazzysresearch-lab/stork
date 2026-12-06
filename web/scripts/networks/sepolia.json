@@ -1,6 +1,6 @@
 {
   "network": "sepolia",
-  "rpcUrl": "https://starknet-sepolia-rpc.publicnode.com",
+  "rpcUrl": "https://api.zan.top/public/starknet-sepolia/rpc/v0_10",
   "accountClassHash": "0x05b4b537eaa2399e3aa99c4e2e0208ebd6c71bc1467938cd52c798c601e43564",
   "ekuboCore": "0x0444a09d96389aa7148f1aada508e30b71299ffe650d9c97fdaae38cb9a23384",
   "privacyPool": "0x0254a6b2997ef52e9f830ce1f543f6b29768295e8d17e2267d672c552cfe0d91",

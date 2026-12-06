@@ -3,11 +3,10 @@ export type Network = "mainnet" | "sepolia";
 export const NETWORK: Network =
   process.env.NEXT_PUBLIC_NETWORK === "mainnet" ? "mainnet" : "sepolia";
 
+// Public node that starknet.js itself defaults to. Set NEXT_PUBLIC_RPC_URL to a dedicated node for production.
 export const RPC_URL =
   process.env.NEXT_PUBLIC_RPC_URL ||
-  (NETWORK === "mainnet"
-    ? "https://starknet-mainnet.public.blastapi.io/rpc/v0_8"
-    : "https://starknet-sepolia.public.blastapi.io/rpc/v0_8");
+  `https://api.zan.top/public/starknet-${NETWORK === "mainnet" ? "mainnet" : "sepolia"}/rpc/v0_10`;
 
 export const LAUNCHPAD_ADDRESS = process.env.NEXT_PUBLIC_LAUNCHPAD_ADDRESS || "";
 export const DEPLOY_BLOCK = Number(process.env.NEXT_PUBLIC_DEPLOY_BLOCK || 0);
