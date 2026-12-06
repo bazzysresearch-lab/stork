@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { use } from "react";
+import { use, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { PriceChart } from "@/components/PriceChart";
 import { BuyLimitBadge, LaunchTaxBadge, QuoteBadge } from "@/components/TokenCard";
 import { TradePanel } from "@/components/TradePanel";
 import { getConfig, getToken, getTrades } from "@/lib/chain";
 import { EXPLORER, normalizeAddress } from "@/lib/config";
-import { compact, formatUnits, shortAddress, timeAgo, toNumber } from "@/lib/format";
-import { useAsync } from "@/lib/hooks";
+import { compact, formatUnits, shortAddress, timeAgo, toNumber, usd } from "@/lib/format";
+import { useAsync, useUsdPrices } from "@/lib/hooks";
 import { marketCap, price, progressPct } from "@/lib/metrics";
 
 export default function TokenPage({ params }: { params: Promise<{ address: string }> }) {
@@ -22,6 +22,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
   }
   const token = useAsync(() => getToken(address), [address], 15000);
   const config = useAsync(getConfig, []);
+  const usdPrices = useUsdPrices();
   const trades = useAsync(async () => (token.data ? getTrades(token.data) : []), [token.data?.address, token.data?.quoteReserve.toString()]);
 
   if (token.loading && !token.data) return <div className="card h-96 animate-pulse" />;
@@ -38,6 +39,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
   const t = token.data;
   const pct = progressPct(t);
   const sym = t.quoteMeta.symbol;
+  const px = usdPrices[sym] ?? 0;
   const list = [...(trades.data ?? [])].reverse().slice(0, 50);
   const links = [["X", t.meta.twitter], ["Telegram", t.meta.telegram], ["Website", t.meta.website]].filter(([, u]) => u) as [string, string][];
 
@@ -55,7 +57,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
               <LaunchTaxBadge bps={t.launchTaxBps} secs={t.launchTaxSecs} />
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-              <button className="num hover:text-white" title="Copy contract address" onClick={() => navigator.clipboard.writeText(t.address)}>{shortAddress(t.address)} · copy</button>
+              <CopyAddress address={t.address} />
               <span>by <a className="num hover:text-white" href={`${EXPLORER}/contract/${t.creator}`} target="_blank" rel="noreferrer">{shortAddress(t.creator)}</a></span>
               <span>{timeAgo(t.launchedAt)}</span>
               {links.map(([label, url]) => (
@@ -66,9 +68,9 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
         </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Stat k="Price" v={`${price(t).toPrecision(4)} ${sym}`} />
-          <Stat k="Market cap" v={`${compact(marketCap(t))} ${sym}`} />
-          <Stat k="In curve" v={`${compact(toNumber(t.realQuote, t.quoteMeta.decimals))} ${sym}`} />
+          <Stat k="Price" v={px ? usd(price(t) * px) : `${price(t).toPrecision(4)} ${sym}`} sub={px ? `${price(t).toPrecision(4)} ${sym}` : undefined} />
+          <Stat k="Market cap" v={px ? usd(marketCap(t) * px) : `${compact(marketCap(t))} ${sym}`} sub={px ? `${compact(marketCap(t))} ${sym}` : undefined} />
+          <Stat k="In curve" v={px ? usd(toNumber(t.realQuote, t.quoteMeta.decimals) * px) : `${compact(toNumber(t.realQuote, t.quoteMeta.decimals))} ${sym}`} sub={px ? `${compact(toNumber(t.realQuote, t.quoteMeta.decimals))} ${sym}` : undefined} />
           <Stat k="Trades" v={String(trades.data?.length ?? 0)} />
         </div>
 
@@ -131,11 +133,31 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
   );
 }
 
-function Stat({ k, v }: { k: string; v: string }) {
+function Stat({ k, v, sub }: { k: string; v: string; sub?: string }) {
   return (
     <div className="card p-4">
       <div className="text-xs font-semibold uppercase tracking-wider text-muted">{k}</div>
       <div className="num mt-1 truncate font-bold">{v}</div>
+      {sub && <div className="num truncate text-xs text-muted">{sub}</div>}
     </div>
+  );
+}
+
+function CopyAddress({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      className="num inline-flex max-w-full items-center gap-2 rounded-full border border-line px-3 py-1 text-xs hover:border-white hover:text-white"
+      title="Copy contract address"
+      onClick={() => {
+        navigator.clipboard.writeText(address).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+    >
+      <span className="truncate">CA: {address}</span>
+      <span className="shrink-0 font-sans font-bold text-coral">{copied ? "Copied" : "Copy"}</span>
+    </button>
   );
 }

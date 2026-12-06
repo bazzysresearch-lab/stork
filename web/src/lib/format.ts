@@ -44,3 +44,10 @@ export function timeAgo(tsSeconds: number): string {
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
 }
+
+/** "$7.2K" style dollar amount */
+export function usd(n: number): string {
+  if (!isFinite(n) || n === 0) return "$0";
+  if (Math.abs(n) < 0.01) return "$" + n.toPrecision(2);
+  return "$" + compact(n);
+}

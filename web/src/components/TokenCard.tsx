@@ -1,6 +1,9 @@
+"use client";
+
 import Link from "next/link";
 import { TokenAvatar } from "./Brand";
-import { compact, shortAddress, timeAgo } from "@/lib/format";
+import { compact, shortAddress, timeAgo, usd } from "@/lib/format";
+import { useUsdPrices } from "@/lib/hooks";
 import { marketCap, progressPct } from "@/lib/metrics";
 import type { TokenInfo } from "@/lib/types";
 
@@ -40,6 +43,7 @@ export function LaunchTaxBadge({ bps, secs }: { bps: number; secs: number }) {
 
 export function TokenCard({ token }: { token: TokenInfo }) {
   const pct = progressPct(token);
+  const px = useUsdPrices()[token.quoteMeta.symbol] ?? 0;
   return (
     <Link href={`/token/${token.address}`} className="card card-hover block p-4">
       <div className="flex items-start gap-3">
@@ -59,7 +63,7 @@ export function TokenCard({ token }: { token: TokenInfo }) {
           <LaunchTaxBadge bps={token.launchTaxBps} secs={token.launchTaxSecs} />
         </span>
         <span className="num font-semibold">
-          {compact(marketCap(token))} <span className="text-muted">{token.quoteMeta.symbol} mcap</span>
+          {px ? usd(marketCap(token) * px) : compact(marketCap(token))} <span className="text-muted">{px ? "mcap" : `${token.quoteMeta.symbol} mcap`}</span>
         </span>
       </div>
       <div className="mt-3">

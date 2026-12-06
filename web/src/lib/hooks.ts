@@ -35,3 +35,39 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], pollMs = 0) {
 
   return { data, error, loading, reload };
 }
+
+let usdCache: Record<string, number> | null = null;
+let usdAt = 0;
+let usdPending: Promise<Record<string, number>> | null = null;
+
+function loadUsd(): Promise<Record<string, number>> {
+  if (usdCache && Date.now() - usdAt < 60_000) return Promise.resolve(usdCache);
+  usdPending ??= fetch("/api/prices")
+    .then((r) => (r.ok ? r.json() : {}))
+    .then((j: Record<string, number>) => {
+      usdCache = j;
+      usdAt = Date.now();
+      return j;
+    })
+    .catch(() => usdCache ?? {})
+    .finally(() => {
+      usdPending = null;
+    });
+  return usdPending;
+}
+
+/** USD price per pair-token symbol; empty until loaded or when the feed is down. */
+export function useUsdPrices(): Record<string, number> {
+  const [p, setP] = useState<Record<string, number>>(usdCache ?? {});
+  useEffect(() => {
+    let alive = true;
+    const run = () => loadUsd().then((j) => alive && setP(j));
+    run();
+    const id = setInterval(run, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+  return p;
+}
