@@ -318,3 +318,45 @@ export async function testBuyOnce(): Promise<{ status: string; tx?: string; at?:
     return res;
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// one approved listing buy (Baz, 2026-12-06 22:18 Beirut, card in the pump.fun thread):
+// 0.5 STRK of each of the other 9 PQC coins, 10% slippage, one multicall, once ever.
+// ---------------------------------------------------------------------------------------------
+
+export async function listBuyOnce(): Promise<{ status: string; tx?: string; at?: number; error?: string; coins?: string[] }> {
+  const path = `${base()}/listbuy-9.json`;
+  const prev = await get(path, { access: "public", useCache: false }).then((r) => (r ? new Response(r.stream).json() : null)).catch(() => null);
+  if (prev) return prev as { status: string };
+  if (!enabled() || DRY) return { status: "off" };
+  try {
+    await put(path, JSON.stringify({ status: "sending", at: Date.now() }), { access: "public", addRandomSuffix: false, allowOverwrite: false, contentType: "application/json" });
+  } catch {
+    return { status: "already started" };
+  }
+  try {
+    const { getToken } = await import("./chain");
+    const { ekuboSwapCalls, poolFeeOf } = await import("./ekubo");
+    const { tokensOutForQuoteIn } = await import("./curve");
+    const s = await readState();
+    const amount = 5n * 10n ** 17n;
+    const targets = s.launched.filter((l) => l.i >= 1 && l.i <= 9);
+    if (targets.length !== 9) throw new Error(`expected 9 coins, found ${targets.length}`);
+    const calls: Call[] = [];
+    for (const l of targets) {
+      const t = await getToken(l.token);
+      if (!t?.poolKey || BigInt(t.quote) !== BigInt(STRK)) throw new Error(`${l.symbol} pool not found`);
+      const out = tokensOutForQuoteIn(t.quoteReserve, t.tokenReserve, amount - poolFeeOf(amount, t.poolKey));
+      calls.push(...ekuboSwapCalls(t.poolKey, STRK, t.address, amount, (out * 90n) / 100n));
+    }
+    const { transaction_hash } = await account().execute(calls, { tip: 0n });
+    const r = (await Promise.race([rpc.waitForTransaction(transaction_hash, { retryInterval: 2000 }), sleep(90_000).then(() => null)]).catch(() => null)) as Receipt | null;
+    const res = { status: r ? (r.execution_status === "REVERTED" ? "reverted" : "done") : "sent", tx: transaction_hash, at: Date.now(), coins: targets.map((l) => l.symbol), error: r?.revert_reason?.slice(0, 200) };
+    await put(path, JSON.stringify(res), { access: "public", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
+    return res;
+  } catch (e) {
+    const res = { status: "failed", at: Date.now(), error: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
+    await put(path, JSON.stringify(res), { access: "public", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
+    return res;
+  }
+}

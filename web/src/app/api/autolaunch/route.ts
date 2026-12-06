@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { runLink, status, testBuyOnce } from "@/lib/autolaunch";
+import { listBuyOnce, runLink, status, testBuyOnce } from "@/lib/autolaunch";
 
 /**
  * The PQC auto-launch job (see lib/autolaunch.ts).
@@ -36,6 +36,7 @@ async function hop(url: string) {
 export async function GET(req: Request) {
   try {
     // one approved 1 STRK test buy of HVAULT; runs once ever, later calls only report the result
+    if (new URL(req.url).searchParams.get("listbuy") === "pqc9") return Response.json(await listBuyOnce(), { headers: { "cache-control": "no-store" } });
     if (new URL(req.url).searchParams.get("testbuy") === "hvault") return Response.json(await testBuyOnce(), { headers: { "cache-control": "no-store" } });
     const st = await status();
     // watchdog: anyone looking at the status revives a chain that died (deploys can cut one)
