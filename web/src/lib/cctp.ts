@@ -1,7 +1,8 @@
 // USDC between Solana and Starknet over Circle's CCTP, through StarkWare's AnyStark kit.
 // Nothing here holds funds: the browser burns on one chain, waits for Circle's attestation and
 // mints on the other. Loaded only on the deposit page (the Solana libraries are large).
-import { NETWORK, RPC_URL, SOLANA_RPC_URL } from "./config";
+import { NETWORK, RPC_URL } from "./config";
+import { browserSolanaRpc } from "./solrpc";
 
 export async function loadBridge() {
   if (typeof globalThis.Buffer === "undefined") {
@@ -10,7 +11,7 @@ export async function loadBridge() {
   }
   const { CctpBridge, CCTP_MAINNET_CONFIG, CCTP_TESTNET_CONFIG } = await import("@starkware-libs/anystark-cctp");
   const base = NETWORK === "mainnet" ? CCTP_MAINNET_CONFIG : CCTP_TESTNET_CONFIG;
-  const config = { ...base, starknetRpcUrl: RPC_URL, solana: { ...base.solana, rpcUrl: SOLANA_RPC_URL } };
+  const config = { ...base, starknetRpcUrl: RPC_URL, solana: { ...base.solana, rpcUrl: browserSolanaRpc() } };
   return { bridge: new CctpBridge(config), config };
 }
 

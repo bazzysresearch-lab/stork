@@ -9,8 +9,9 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { Account, CallData, cairo, type Call } from "starknet";
 import { get, put } from "@vercel/blob";
 import { balanceOf, getConfig, getQuoteTokens, provider } from "./chain";
-import { AVNU_API, LAUNCHPAD_ADDRESS, NETWORK, SOLANA_RPC_URL, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
+import { AVNU_API, LAUNCHPAD_ADDRESS, NETWORK, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
 import { tokensOutForQuoteIn } from "./curve";
+import { SOLANA_UPSTREAMS, fallbackFetch } from "./solrpc";
 import { createTokenCalls, txError } from "./tx";
 
 export const STRK = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d";
@@ -82,7 +83,8 @@ function starkAccount() {
 
 async function solConnection() {
   const { Connection } = await import("@solana/web3.js");
-  return new Connection(process.env.LAUNCHER_SOLANA_RPC || SOLANA_RPC_URL, "confirmed");
+  if (process.env.LAUNCHER_SOLANA_RPC) return new Connection(process.env.LAUNCHER_SOLANA_RPC, "confirmed");
+  return new Connection(SOLANA_UPSTREAMS[0], { commitment: "confirmed", fetch: fallbackFetch });
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1,6 +1,7 @@
 // Pay with SOL from Phantom: quotes and status from /api/swap, and the Solana payment itself.
 import type { Call } from "starknet";
-import { AVNU_API, SOLANA_RPC_URL, SOL_TOKEN } from "./config";
+import { AVNU_API, SOL_TOKEN } from "./config";
+import { browserSolanaRpc } from "./solrpc";
 import { phantomProvider } from "./phantom";
 
 export type SwapQuote = {
@@ -43,7 +44,7 @@ export async function waitForSwap(depositAddress: string, onTick?: (status: stri
 
 export async function solBalance(owner: string): Promise<bigint> {
   const { Connection, PublicKey } = await import("@solana/web3.js");
-  return BigInt(await new Connection(SOLANA_RPC_URL, "confirmed").getBalance(new PublicKey(owner)));
+  return BigInt(await new Connection(browserSolanaRpc(), "confirmed").getBalance(new PublicKey(owner)));
 }
 
 /** A plain SOL transfer, approved in Phantom. Returns the Solana signature. */
@@ -51,7 +52,7 @@ export async function sendSol(from: string, to: string, lamports: bigint): Promi
   const phantom = phantomProvider();
   if (!phantom) throw new Error("Phantom was not found in this browser");
   const { Connection, PublicKey, SystemProgram, Transaction } = await import("@solana/web3.js");
-  const connection = new Connection(SOLANA_RPC_URL, "confirmed");
+  const connection = new Connection(browserSolanaRpc(), "confirmed");
   const payer = new PublicKey(from);
   const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports }));
   tx.feePayer = payer;
@@ -150,7 +151,7 @@ export async function sendSolWithMemo(from: string, to: string, lamports: bigint
   const phantom = phantomProvider();
   if (!phantom) throw new Error("Phantom was not found in this browser");
   const { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } = await import("@solana/web3.js");
-  const connection = new Connection(SOLANA_RPC_URL, "confirmed");
+  const connection = new Connection(browserSolanaRpc(), "confirmed");
   const payer = new PublicKey(from);
   const tx = new Transaction()
     .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports }))
