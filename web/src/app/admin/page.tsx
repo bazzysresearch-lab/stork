@@ -191,7 +191,7 @@ export default function AdminPage() {
             {NETWORK !== "mainnet" && (
               <>
                 {" "}
-                <a className="underline" href="https://starknet-faucet.vercel.app/" target="_blank" rel="noreferrer">
+                <a className="underline" href="https://faucet.starknet.io/" target="_blank" rel="noreferrer">
                   Get some from the faucet
                 </a>
                 .
