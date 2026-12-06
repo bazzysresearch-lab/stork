@@ -142,3 +142,21 @@ export async function bridgeBackCalls(solanaAddress: string, amount: bigint, str
     { contractAddress: SOL_TOKEN, entrypoint: "transfer_remote", calldata: [String(SOLANA_DOMAIN), lo(key), hi(key), lo(amount), hi(amount), lo(strkFee), hi(strkFee), "0x1", "0x1"] },
   ];
 }
+
+const MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+
+/** A SOL transfer that carries a memo (the launch order id), approved in Phantom. Returns the Solana signature. */
+export async function sendSolWithMemo(from: string, to: string, lamports: bigint, memo: string): Promise<string> {
+  const phantom = phantomProvider();
+  if (!phantom) throw new Error("Phantom was not found in this browser");
+  const { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } = await import("@solana/web3.js");
+  const connection = new Connection(SOLANA_RPC_URL, "confirmed");
+  const payer = new PublicKey(from);
+  const tx = new Transaction()
+    .add(SystemProgram.transfer({ fromPubkey: payer, toPubkey: new PublicKey(to), lamports }))
+    .add(new TransactionInstruction({ programId: new PublicKey(MEMO_PROGRAM), keys: [{ pubkey: payer, isSigner: true, isWritable: false }], data: (await import("buffer")).Buffer.from(memo, "utf8") }));
+  tx.feePayer = payer;
+  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+  const { signature } = await phantom.signAndSendTransaction(tx);
+  return signature;
+}

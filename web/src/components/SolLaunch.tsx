@@ -8,7 +8,7 @@ import { EXPLORER, NETWORK, SOLANA_EXPLORER_CLUSTER, SOL_TOKEN, TOTAL_SUPPLY, VI
 import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { gasReserve, preferGasToken } from "@/lib/phantom";
-import { bridgeFee, bridgeSol, solBalance, starkSwapCalls, starkSwapQuote } from "@/lib/solpay";
+import { bridgeFee, bridgeSol, sendSolWithMemo, solBalance, starkSwapCalls, starkSwapQuote } from "@/lib/solpay";
 import { createTokenCalls, txError } from "@/lib/tx";
 import type { LaunchpadConfig, QuoteToken } from "@/lib/types";
 
@@ -19,6 +19,12 @@ const GAS_KEEP = gasReserve(SOL_TOKEN) || 1_500_000n;
 const SOL_FEE_ROOM = 5_000_000n;
 /** extra SOL swapped for the launch fee, so a small price move on the way cannot leave it short */
 const FEE_MARGIN_PCT = 5n;
+
+type OneTap = { enabled: boolean; lamports?: bigint; buyStrk?: bigint; error?: string };
+type LaunchResult = { status: string; token?: string; reason?: string; refundSig?: string; launchTx?: string; handoverTx?: string; retry?: boolean; error?: string };
+const PENDING_KEY = "solark:onetap";
+const STRK_ADDR = 0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938dn;
+const forget = () => window.localStorage.setItem(PENDING_KEY, "");
 
 function coinsFor(quote: QuoteToken, gross: bigint) {
   const net = gross - gross / 100n;
@@ -50,6 +56,7 @@ export function SolLaunch(p: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const seq = useRef(0);
+  const [oneTap, setOneTap] = useState<OneTap | null>(null);
 
   const active = kind === "solana" && !!address && !!solanaAddress;
   const buyLamports = (() => {
@@ -87,9 +94,41 @@ export function SolLaunch(p: {
     return () => clearTimeout(t);
   }, [active, p.quote, buyLamports, address]);
 
+  // one-tap launch: Solark's launcher does the Starknet side, the user pays once on Solana
+  useEffect(() => {
+    if (!active) return;
+    let live = true;
+    const t = setTimeout(() => {
+      fetch(`/api/launcher?buy=${buyLamports}`)
+        .then((r) => r.json())
+        .then((j) => live && setOneTap(j.enabled ? { enabled: true, lamports: j.lamports ? BigInt(j.lamports) : undefined, buyStrk: j.buyStrk ? BigInt(j.buyStrk) : undefined, error: j.error } : { enabled: false }))
+        .catch(() => live && setOneTap({ enabled: false }));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [active, buyLamports]);
+
+  // a one-tap launch that was paid but not finished (page closed): finish it
+  useEffect(() => {
+    if (!active || busy) return;
+    const saved = window.localStorage.getItem(PENDING_KEY);
+    if (!saved) return;
+    try {
+      const { ticket, sig, symbol } = JSON.parse(saved) as { ticket: string; sig: string; symbol: string };
+      void finishOneTap(ticket, sig, symbol);
+    } catch {
+      forget();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
   if (!active) return null;
 
-  const coins = p.quote && buyQuote ? coinsFor(p.quote, buyQuote) : 0n;
+  const tapOn = !!oneTap?.enabled && oneTap.lamports !== undefined && !oneTap.error;
+  const tapStrkPair = !!p.quote && BigInt(p.quote.address) === STRK_ADDR;
+  const coins = p.quote && tapOn && tapStrkPair && oneTap!.buyStrk ? coinsFor(p.quote, oneTap!.buyStrk) : p.quote && buyQuote ? coinsFor(p.quote, buyQuote) : 0n;
   const pct = (toNumber(coins) / 1_000_000_000) * 100;
   const safePct = p.maxPct * 0.97;
   const tooBig = pct > safePct;
@@ -101,6 +140,16 @@ export function SolLaunch(p: {
     : tooBig ? `Keep the first buy under ${safePct.toFixed(2)}% of supply`
     : short ? `Not enough SOL in Phantom: this needs about ${formatUnits((total ?? 0n) + (bridge ?? 2_000_000n) + SOL_FEE_ROOM, 9, 4)} SOL`
     : feeSol === null ? "Pricing the launch fee…"
+    : null;
+
+  const tapNeed = tapOn ? oneTap!.lamports! + 1_000_000n : 0n;
+  const tapShort = tapOn && sol !== null && tapNeed > sol;
+  const tapBlocked =
+    !p.valid ? "Fill in a name and a ticker first"
+    : tooBig ? `Keep the first buy under ${safePct.toFixed(2)}% of supply`
+    : oneTap?.error ? oneTap.error
+    : tapShort ? `Not enough SOL in Phantom: this needs about ${formatUnits(tapNeed, 9, 4)} SOL`
+    : !tapOn ? "Pricing…"
     : null;
 
   const mark = (i: number, state: Step["state"], link?: string, label?: string) =>
@@ -190,6 +239,75 @@ export function SolLaunch(p: {
     }
   }
 
+  async function finishOneTap(ticket: string, sig: string, symbol: string) {
+    setBusy(true);
+    setError(null);
+    setSteps([
+      { label: "Pay with SOL (approved in Phantom)", state: "done", link: `https://solscan.io/tx/${sig}${SOLANA_EXPLORER_CLUSTER}` },
+      { label: `Solark launches $${symbol} on Starknet`, state: "doing" },
+    ]);
+    try {
+      let r: LaunchResult | null = null;
+      for (let i = 0; i < 20; i++) {
+        r = (await fetch("/api/launcher", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "fulfill", ticket, sig }) })
+          .then((x) => x.json())
+          .catch(() => null)) as LaunchResult | null;
+        if (r && (r.status === "launched" || r.status === "refunded" || (r.status === "failed" && !r.retry))) break;
+        await new Promise((ok) => setTimeout(ok, 3000));
+      }
+      if (r?.status === "launched" && r.token) {
+        forget();
+        mark(1, "done", `${EXPLORER}/tx/${r.launchTx}`);
+        p.onLaunched(r.token);
+        return;
+      }
+      if (r?.status === "refunded") {
+        forget();
+        throw new Error(`The launch did not go through (${r.reason}). Your SOL was sent back to your Phantom wallet.`);
+      }
+      if (r?.status === "failed" && !r.retry) {
+        forget();
+        throw new Error(r.reason || "The launch failed");
+      }
+      throw new Error("Still working on it. Keep this page open or come back to it: the launch finishes by itself.");
+    } catch (e) {
+      mark(1, "todo");
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runOneTap() {
+    if (!address || !solanaAddress || !p.quote) return;
+    const form = p.build();
+    setBusy(true);
+    setError(null);
+    setSteps([
+      { label: "Pay with SOL (approve in Phantom)", state: "doing" },
+      { label: `Solark launches $${form.symbol} on Starknet`, state: "todo" },
+    ]);
+    let ticket = "";
+    let sig = "";
+    try {
+      const res = await fetch("/api/launcher", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "order", ...form, quote: p.quote.address, buyLamports: buyLamports.toString(), solana: solanaAddress, starknet: address }),
+      });
+      const o = (await res.json()) as { ticket?: string; id?: string; depositAddress?: string; lamports?: string; error?: string };
+      if (!res.ok || !o.ticket || !o.id || !o.depositAddress || !o.lamports) throw new Error(o.error || "Could not price this launch");
+      ticket = o.ticket;
+      sig = await sendSolWithMemo(solanaAddress, o.depositAddress, BigInt(o.lamports), o.id);
+      window.localStorage.setItem(PENDING_KEY, JSON.stringify({ ticket, sig, symbol: form.symbol }));
+    } catch (e) {
+      setError(txError(e));
+      setBusy(false);
+      return;
+    }
+    await finishOneTap(ticket, sig, form.symbol);
+  }
+
   return (
     <div className="card space-y-3 border-coral/40 p-5">
       <div className="flex items-center justify-between">
@@ -205,15 +323,28 @@ export function SolLaunch(p: {
         </div>
         {coins > 0n && <p className={`mt-1 text-sm ${tooBig ? "text-down" : "text-muted"}`}>You get about {compact(toNumber(coins))} coins ({pct.toFixed(2)}% of supply)</p>}
       </div>
+      {tapOn && (
+        <div className="space-y-2">
+          <div className="flex justify-between text-sm font-semibold"><span>Total, one payment</span><span className="num">≈ {formatUnits(oneTap!.lamports!, 9, 4)} SOL</span></div>
+          {tapBlocked && tapBlocked !== "Pricing…" && <p className="rounded-lg border border-line p-3 text-sm text-muted">{tapBlocked}</p>}
+          <button className="btn btn-primary w-full" disabled={busy || !!tapBlocked} onClick={runOneTap}>
+            {busy ? "Working, keep this page open…" : "Launch in one tap"}
+          </button>
+          <p className="text-xs text-muted">One approval in Phantom. Solark launches the coin for you on Starknet, makes you its creator and sends your first-buy coins to your Solark account. If the launch fails, your SOL is sent back automatically. The total includes the launch fee and a small service fee.</p>
+          {NETWORK === "mainnet" && <p className="pt-2 text-center text-xs text-muted">Or pay step by step yourself:</p>}
+        </div>
+      )}
+      {(NETWORK === "mainnet" || !tapOn) && (<>
       <dl className="space-y-1.5 text-sm">
         <div className="flex justify-between"><dt className="text-muted">Launch fee</dt><dd className="num">{feeSol !== null ? `≈ ${formatUnits(feeSol, 9, 4)} SOL` : "…"}</dd></div>
         <div className="flex justify-between"><dt className="text-muted">Bridge fee</dt><dd className="num">{bridge !== null ? `${formatUnits(bridge, 9, 4)} SOL` : "about 0.002 SOL"}</dd></div>
         <div className="flex justify-between font-semibold"><dt>Total from Phantom</dt><dd className="num">{total !== null ? `≈ ${formatUnits(total + (bridge ?? 2_000_000n), 9, 4)} SOL` : "…"}</dd></div>
       </dl>
       {blocked && <p className="rounded-lg border border-line p-3 text-sm text-muted">{blocked}</p>}
-      <button className="btn btn-primary w-full" disabled={busy || !!blocked} onClick={run}>
-        {busy ? "Working, keep this page open…" : "Launch with SOL"}
+      <button className={`btn ${tapOn ? "btn-ghost" : "btn-primary"} w-full`} disabled={busy || !!blocked} onClick={run}>
+        {busy ? "Working, keep this page open…" : tapOn ? "Launch with SOL in two steps" : "Launch with SOL"}
       </button>
+      </>)}
       {steps.length > 0 && (
         <ol className="space-y-2 text-sm">
           {steps.map((s, i) => (
@@ -226,7 +357,7 @@ export function SolLaunch(p: {
         </ol>
       )}
       {error && <p className="rounded-lg border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
-      <p className="text-xs text-muted">Two approvals in Phantom: the SOL transfer, then the launch. A little SOL ({formatUnits(GAS_KEEP, 9, 4)}) stays in your Solark account for network fees. Any SOL left over after the swap stays in your account too.</p>
+      {(NETWORK === "mainnet" || !tapOn) && <p className="text-xs text-muted">Two approvals in Phantom: the SOL transfer, then the launch. A little SOL ({formatUnits(GAS_KEEP, 9, 4)}) stays in your Solark account for network fees. Any SOL left over after the swap stays in your account too.</p>}
     </div>
   );
 }
