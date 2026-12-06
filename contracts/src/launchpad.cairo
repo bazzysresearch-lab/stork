@@ -78,6 +78,7 @@ pub mod StorkLaunchpad {
         launches: Vec<ContractAddress>,
         creator_fees: Map<(ContractAddress, ContractAddress), u256>,
         treasury_fees: Map<ContractAddress, u256>,
+        transfer_allowed: Map<ContractAddress, bool>,
         nonce: felt252,
     }
 
@@ -95,6 +96,14 @@ pub mod StorkLaunchpad {
         TreasuryFeesWithdrawn: TreasuryFeesWithdrawn,
         CreatorTransferred: CreatorTransferred,
         QuoteConfigSet: QuoteConfigSet,
+        TransferAllowedSet: TransferAllowedSet,
+    }
+
+    #[derive(Drop, starknet::Event)]
+    pub struct TransferAllowedSet {
+        #[key]
+        pub account: ContractAddress,
+        pub allowed: bool,
     }
 
     #[derive(Drop, starknet::Event)]
@@ -865,6 +874,10 @@ pub mod StorkLaunchpad {
             }
         }
 
+        fn is_transfer_allowed(self: @ContractState, account: ContractAddress) -> bool {
+            self.transfer_allowed.read(account)
+        }
+
         // ---- admin ----
 
         fn set_quote_config(
@@ -939,6 +952,15 @@ pub mod StorkLaunchpad {
             self.ownable.assert_only_owner();
             self.launches_paused.write(launches_paused);
             self.buys_paused.write(buys_paused);
+        }
+
+        fn set_transfer_allowed(ref self: ContractState, account: ContractAddress, allowed: bool) {
+            self.ownable.assert_only_owner();
+            assert(account.is_non_zero(), Errors::ZERO_ADDRESS);
+            // the Ekubo core must never be able to receive tokens before graduation
+            assert(account != self.ekubo_core.read(), Errors::BAD_PARAM);
+            self.transfer_allowed.write(account, allowed);
+            self.emit(TransferAllowedSet { account, allowed });
         }
     }
 }

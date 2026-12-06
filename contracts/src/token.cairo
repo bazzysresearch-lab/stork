@@ -2,7 +2,9 @@
 //!
 //! The whole supply is minted to the launchpad at deployment. Until the token graduates to
 //! Ekubo, tokens can only move between a wallet and the launchpad (buy or sell on the curve).
-//! That stops anyone from seeding an Ekubo pool at a bad price before graduation.
+//! That stops anyone from seeding an Ekubo pool at a bad price before graduation. The one
+//! exception is contracts the launchpad allowlists, meant for the STRK20 privacy pool, so
+//! holders can shield their balance and trade the curve privately.
 //! After graduation it is a plain ERC20: no owner, no mint, no tax, no blacklist.
 
 #[starknet::interface]
@@ -20,6 +22,7 @@ pub mod StorkToken {
     use openzeppelin_token::erc20::{DefaultConfig, ERC20Component};
     use starknet::storage::{StoragePointerReadAccess, StoragePointerWriteAccess};
     use starknet::{ContractAddress, get_caller_address};
+    use crate::interfaces::{IStorkLaunchpadDispatcher, IStorkLaunchpadDispatcherTrait};
 
     component!(path: ERC20Component, storage: erc20, event: ERC20Event);
 
@@ -79,11 +82,15 @@ pub mod StorkToken {
             let launchpad = contract_state.launchpad.read();
             let zero: ContractAddress = 0.try_into().unwrap();
             // mint (from zero), burn (to zero), and transfers to or from the launchpad are allowed
-            let allowed = from == zero
-                || recipient == zero
-                || from == launchpad
-                || recipient == launchpad;
-            assert(allowed, Errors::NOT_TRADABLE);
+            if from == zero || recipient == zero || from == launchpad || recipient == launchpad {
+                return;
+            }
+            // contracts the launchpad vouches for (the STRK20 privacy pool) may also hold tokens
+            let lp = IStorkLaunchpadDispatcher { contract_address: launchpad };
+            assert(
+                lp.is_transfer_allowed(from) || lp.is_transfer_allowed(recipient),
+                Errors::NOT_TRADABLE,
+            );
         }
     }
 

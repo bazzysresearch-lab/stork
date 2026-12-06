@@ -90,6 +90,9 @@ pub trait IStorkLaunchpad<TState> {
     fn get_creator_fees(self: @TState, creator: ContractAddress, fee_token: ContractAddress) -> u256;
     fn get_treasury_fees(self: @TState, fee_token: ContractAddress) -> u256;
     fn get_config(self: @TState) -> LaunchpadConfig;
+    /// True for contracts (e.g. the STRK20 privacy pool) that may hold and move a token before
+    /// it graduates. Read by every StorkToken transfer before graduation.
+    fn is_transfer_allowed(self: @TState, account: ContractAddress) -> bool;
 
     // ---- admin (owner = multisig). The owner can never move user or curve funds. ----
     fn set_quote_config(
@@ -107,4 +110,7 @@ pub trait IStorkLaunchpad<TState> {
     fn set_pool_params(ref self: TState, pool_fee: u128, tick_spacing: u128);
     fn set_token_class_hash(ref self: TState, class_hash: ClassHash);
     fn set_paused(ref self: TState, launches_paused: bool, buys_paused: bool);
+    /// Lets a contract hold pre-graduation tokens. Meant for the STRK20 privacy pool only.
+    /// Never allow an AMM here: that would let pools exist before graduation.
+    fn set_transfer_allowed(ref self: TState, account: ContractAddress, allowed: bool);
 }

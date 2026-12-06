@@ -527,3 +527,98 @@ fn fuzz_curve_math_rounds_against_trader(qr: u128, tr_seed: u128, amount: u128) 
     let k_after = (quote_reserve + quote_in) * (token_reserve - out);
     assert(k_after >= k_before, 'k decreased');
 }
+
+// ------------------------------------------------------------------------------------------
+// STRK20 protected trading (the privacy pool is simulated by a plain address)
+// ------------------------------------------------------------------------------------------
+
+use stork::anonymizer::{IStorkCurveAnonymizerDispatcher, IStorkCurveAnonymizerDispatcherTrait};
+
+fn POOL() -> ContractAddress {
+    addr('privacy_pool')
+}
+
+fn deploy_anonymizer(s: Setup) -> IStorkCurveAnonymizerDispatcher {
+    let class = declare("StorkCurveAnonymizer").unwrap().contract_class();
+    let (address, _) = class.deploy(@array![s.launchpad.contract_address.into()]).unwrap();
+    start_cheat_caller_address(s.launchpad.contract_address, OWNER());
+    s.launchpad.set_transfer_allowed(POOL(), true);
+    stop_cheat_caller_address(s.launchpad.contract_address);
+    IStorkCurveAnonymizerDispatcher { contract_address: address }
+}
+
+fn transfer_as(token: ContractAddress, from: ContractAddress, to: ContractAddress, amount: u256) {
+    start_cheat_caller_address(token, from);
+    IERC20Dispatcher { contract_address: token }.transfer(to, amount);
+    stop_cheat_caller_address(token);
+}
+
+#[test]
+fn test_protected_buy_and_sell_on_curve() {
+    let s = setup();
+    let token = launch(s, 0);
+    let anon = deploy_anonymizer(s);
+    mint(s.quote, POOL(), 10_000 * E18);
+
+    // pool withdraws the input to the helper, then invokes it
+    let amount_in: u128 = 1_000_000_000_000_000_000_000; // 1000 quote
+    transfer_as(s.quote, POOL(), anon.contract_address, amount_in.into());
+    cheat_caller_address(anon.contract_address, POOL(), CheatSpan::TargetCalls(1));
+    let deposits = anon.privacy_invoke(token, true, amount_in, 1, 'note1');
+    assert(deposits.len() == 1, 'one deposit');
+    let d = *deposits.at(0);
+    assert(d.token == token && d.note_id == 'note1' && d.amount > 0, 'deposit');
+    // the pool pulls the output with the allowance it was given
+    start_cheat_caller_address(token, POOL());
+    IERC20Dispatcher { contract_address: token }.transfer_from(anon.contract_address, POOL(), d.amount.into());
+    stop_cheat_caller_address(token);
+    assert(balance(token, POOL()) == d.amount.into(), 'pool holds tokens');
+    assert(balance(s.quote, anon.contract_address) == 0, 'helper holds no quote');
+    assert(balance(token, anon.contract_address) == 0, 'helper holds no tokens');
+
+    // protected sell of half
+    let sell_amount = d.amount / 2;
+    transfer_as(token, POOL(), anon.contract_address, sell_amount.into());
+    cheat_caller_address(anon.contract_address, POOL(), CheatSpan::TargetCalls(1));
+    let deposits = anon.privacy_invoke(token, false, sell_amount, 1, 'note2');
+    let d2 = *deposits.at(0);
+    assert(d2.token == s.quote && d2.amount > 0, 'quote deposit');
+    assert(
+        IERC20Dispatcher { contract_address: s.quote }.allowance(anon.contract_address, POOL()) == d2.amount.into(),
+        'pool approved',
+    );
+}
+
+#[test]
+#[should_panic(expected: 'ANON: input not fully used')]
+fn test_protected_buy_rejects_partial_fill() {
+    let s = setup();
+    let token = launch(s, 0);
+    let anon = deploy_anonymizer(s);
+    after_snipe_window();
+    // far more than the curve can absorb: the launchpad would only take part of it
+    let amount_in: u128 = 900_000_000_000_000_000_000_000;
+    mint(s.quote, anon.contract_address, amount_in.into());
+    cheat_caller_address(anon.contract_address, POOL(), CheatSpan::TargetCalls(1));
+    anon.privacy_invoke(token, true, amount_in, 1, 'note');
+}
+
+#[test]
+fn test_shielding_before_graduation_needs_allowlist() {
+    let s = setup();
+    let token = launch(s, 0);
+    let got = buy_as(s, ALICE(), token, 500 * E18);
+    deploy_anonymizer(s);
+    // deposit into the allowlisted pool and withdraw to someone else both work
+    transfer_as(token, ALICE(), POOL(), got);
+    transfer_as(token, POOL(), BOB(), got);
+    assert(balance(token, BOB()) == got, 'withdrawn');
+}
+
+#[test]
+#[should_panic(expected: 'STORK: bad parameter')]
+fn test_cannot_allowlist_ekubo_core() {
+    let s = setup();
+    start_cheat_caller_address(s.launchpad.contract_address, OWNER());
+    s.launchpad.set_transfer_allowed(s.core.contract_address, true);
+}
