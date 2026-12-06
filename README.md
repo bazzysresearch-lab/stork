@@ -21,7 +21,7 @@ curve trades, and Ekubo's own anonymizer is used after graduation.
 
 ## Layout
 
-- `contracts/` Cairo contracts and tests (Scarb 2.22, Starknet Foundry 0.65)
+- `contracts/` Cairo contracts and tests (Scarb 2.20, Starknet Foundry 0.65)
   - `launchpad.cairo` factory, curves, graduation, fees, quote-token registry
   - `token.cairo` the ERC20 deployed per launch
   - `curve.cairo` curve math

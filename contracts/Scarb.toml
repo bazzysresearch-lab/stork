@@ -2,11 +2,11 @@
 name = "stork"
 version = "0.1.0"
 edition = "2024_07"
-cairo-version = "2.22.0"
+cairo-version = "2.20.0"
 description = "Stork: Starknet token launchpad with bonding curves that graduate to Ekubo"
 
 [dependencies]
-starknet = "2.22.0"
+starknet = "2.20.0"
 ekubo = { git = "https://github.com/EkuboProtocol/starknet-contracts.git", rev = "195e0c0df5f9f751f51395d1854b5259a7b0a0b0" }
 openzeppelin_token = { git = "https://github.com/OpenZeppelin/cairo-contracts.git", tag = "v4.0.1" }
 openzeppelin_access = { git = "https://github.com/OpenZeppelin/cairo-contracts.git", tag = "v4.0.1" }
@@ -14,7 +14,7 @@ openzeppelin_interfaces = { git = "https://github.com/OpenZeppelin/cairo-contrac
 
 [dev-dependencies]
 snforge_std = "0.65.0"
-assert_macros = "2.22.0"
+assert_macros = "2.20.0"
 
 [[target.starknet-contract]]
 sierra = true
