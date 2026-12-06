@@ -63,6 +63,8 @@ export const PRIVACY_POOL =
     : "0x0254a6b2997ef52e9f830ce1f543f6b29768295e8d17e2267d672c552cfe0d91";
 /** Ekubo's audited swap helper for the privacy pool. Mainnet only. */
 export const EKUBO_ANONYMIZER = NETWORK === "mainnet" ? "0x029c55514b13a1198ff004ff4e52d282bf98daf4c5c0dfc0303c390ec6615c15" : "";
+/** Solark on X. */
+export const X_URL = "https://x.com/solarkdotfun";
 export const EKUBO_ROUTER =
   NETWORK === "mainnet"
     ? "0x0199741822c2dc722f6f605204f35e56dbc23bceed54818168c4c49e4fb8737e"

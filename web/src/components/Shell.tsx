@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SolarkMark } from "./Brand";
 import { WalletButton } from "./Wallet";
-import { NETWORK } from "@/lib/config";
+import { NETWORK, X_URL } from "@/lib/config";
 
 const NAV: { label: string; href: string }[] = [
   { label: "Explore", href: "/" },
@@ -13,6 +13,14 @@ const NAV: { label: string; href: string }[] = [
   { label: "Profile", href: "/profile" },
   { label: "Docs", href: "/docs" },
 ];
+
+function XLink() {
+  return (
+    <a href={X_URL} target="_blank" rel="noreferrer" aria-label="Solark on X" title="Solark on X" className="flex h-10 w-10 items-center justify-center rounded-full border border-line text-muted transition-colors hover:border-white/40 hover:text-white">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.990 21.750H1.680l7.730-8.835L1.254 2.250H8.080l4.713 6.231zm-1.161 17.520h1.833L7.084 4.126H5.117z" /></svg>
+    </a>
+  );
+}
 
 function Logo() {
   return (
@@ -39,6 +47,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <nav className="hidden items-center gap-1 md:flex">{links}</nav>
           <div className="ml-auto flex items-center gap-2">
             {NETWORK !== "mainnet" && <span className="num hidden rounded-full border border-coral/30 bg-coral/5 px-3 py-1.5 text-[11px] text-coral sm:block">TESTNET</span>}
+            <XLink />
             <WalletButton />
           </div>
         </div>
@@ -55,6 +64,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-4 sm:ml-auto">
             <Link href="/docs" className="hover:text-white">Docs</Link>
             <Link href="/quote-tokens" className="hover:text-white">Pairs</Link>
+            <XLink />
           </div>
         </div>
       </footer>
