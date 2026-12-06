@@ -89,3 +89,7 @@ export const HIDDEN_TOKENS = new Set(
     .filter(Boolean)
     .map((a) => normalizeAddress(a)),
 );
+
+/** Earlier launchpad deployments. The site no longer lists their coins, but creators can still claim fees there. */
+export const LEGACY_LAUNCHPADS: string[] =
+  NETWORK === "mainnet" ? ["0x1540f750c3820c9ed295f23409a1cd15418c73afc67c246af7cb1249ee24f8b"] : [];

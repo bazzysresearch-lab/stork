@@ -3,6 +3,7 @@ import launchpadAbi from "@/abi/StorkLaunchpad.json";
 import {
   DEPLOY_BLOCK,
   KNOWN_QUOTES,
+  LEGACY_LAUNCHPADS,
   LAUNCHPAD_ADDRESS,
   PREVIEW_MODE,
   RPC_URL,
@@ -251,6 +252,26 @@ export async function balanceOf(token: string, owner: string): Promise<bigint> {
 export async function creatorFees(creator: string, feeToken: string): Promise<bigint> {
   if (PREVIEW_MODE) return 0n;
   return BigInt(await launchpad().get_creator_fees(creator, feeToken));
+}
+
+/** Creator fees still owed on earlier launchpad deployments, per pair token. */
+export async function legacyCreatorFees(creator: string): Promise<{ launchpad: string; token: string; symbol: string; decimals: number; amount: bigint }[]> {
+  if (PREVIEW_MODE) return [];
+  const out: { launchpad: string; token: string; symbol: string; decimals: number; amount: bigint }[] = [];
+  for (const lp of LEGACY_LAUNCHPADS) {
+    const c = new Contract({ abi: launchpadAbi as never, address: lp, providerOrAccount: provider });
+    await Promise.all(
+      Object.entries(KNOWN_QUOTES).map(async ([token, m]) => {
+        try {
+          const amount = BigInt(await c.get_creator_fees(creator, token));
+          if (amount > 0n) out.push({ launchpad: lp, token, symbol: m.symbol, decimals: m.decimals, amount });
+        } catch {
+          /* token not known to that launchpad */
+        }
+      }),
+    );
+  }
+  return out;
 }
 
 export type PoolKey = { token0: string; token1: string; fee: bigint; tickSpacing: bigint; extension: string };
