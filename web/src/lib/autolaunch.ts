@@ -98,7 +98,9 @@ async function ensureDeployed() {
 // state (public Blob, holds nothing secret)
 // ---------------------------------------------------------------------------------------------
 
-const base = () => `autolaunch/${NETWORK}/${AUTO_SET}${DRY ? "-dry" : ""}`;
+const base = (set: string = AUTO_SET) => `autolaunch/${NETWORK}/${set}${DRY ? "-dry" : ""}`;
+/** the first batch, which the one-time test and listing buys belong to */
+const SET1 = "pqc-2026-12";
 
 export async function readState(): Promise<State> {
   try {
@@ -271,7 +273,7 @@ export async function status() {
     wallet: address,
     deployed,
     strk: strk?.toString() ?? null,
-    needStrk: ((feeStrk + GAS_STRK / 2n) * BigInt(left) + GAS_STRK).toString(),
+    needStrk: ((feeStrk + AUTO_FIRST_BUY + GAS_STRK / 4n) * BigInt(left) + GAS_STRK).toString(),
     running: alive(s),
     done: !!s.done,
     nextAt: s.nextAt ?? null,
@@ -289,7 +291,7 @@ export async function status() {
 const TEST_BUY = { token: "0x056adbd502c3442b5be5f556d99d7925f78aa0c991a02f4598413f2cde9c5754", strk: 10n ** 18n, slippagePct: 10n };
 
 export async function testBuyOnce(): Promise<{ status: string; tx?: string; at?: number; error?: string }> {
-  const path = `${base()}/testbuy-hvault.json`;
+  const path = `${base(SET1)}/testbuy-hvault.json`;
   const prev = await get(path, { access: "public", useCache: false }).then((r) => (r ? new Response(r.stream).json() : null)).catch(() => null);
   if (prev) return prev as { status: string };
   if (!enabled() || DRY) return { status: "off" };
@@ -325,7 +327,7 @@ export async function testBuyOnce(): Promise<{ status: string; tx?: string; at?:
 // ---------------------------------------------------------------------------------------------
 
 export async function listBuyOnce(): Promise<{ status: string; tx?: string; at?: number; error?: string; coins?: string[] }> {
-  const path = `${base()}/listbuy-9.json`;
+  const path = `${base(SET1)}/listbuy-9.json`;
   const prev = await get(path, { access: "public", useCache: false }).then((r) => (r ? new Response(r.stream).json() : null)).catch(() => null);
   if (prev) return prev as { status: string };
   if (!enabled() || DRY) return { status: "off" };
@@ -338,7 +340,8 @@ export async function listBuyOnce(): Promise<{ status: string; tx?: string; at?:
     const { getToken } = await import("./chain");
     const { ekuboSwapCalls, poolFeeOf } = await import("./ekubo");
     const { tokensOutForQuoteIn } = await import("./curve");
-    const s = await readState();
+    const s1 = await get(`${base(SET1)}/state.json`, { access: "public", useCache: false });
+    const s = (s1 ? await new Response(s1.stream).json() : { launched: [] }) as State;
     const amount = 5n * 10n ** 17n;
     const targets = s.launched.filter((l) => l.i >= 1 && l.i <= 9);
     if (targets.length !== 9) throw new Error(`expected 9 coins, found ${targets.length}`);

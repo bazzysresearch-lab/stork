@@ -5,9 +5,10 @@
 export type AutoCoin = { key: string; name: string; symbol: string; description: string; source: string };
 
 export const SOLARK_X = "https://x.com/solarkdotfun";
-export const AUTO_SET = "pqc-2026-12";
+/** the batch the job runs now; the first batch (pqc-2026-12) is kept below as PQC_BATCH_1 for the record */
+export const AUTO_SET = "degen-2026-12-b2";
 
-export const AUTO_COINS: AutoCoin[] = [
+export const PQC_BATCH_1: AutoCoin[] = [
   {
     key: "hvault",
     name: "Hash Vault",
@@ -87,5 +88,89 @@ export const AUTO_COINS: AutoCoin[] = [
     description:
       "they recording ur encrypted stuff today and decrypting it later when the quantum box shows up. harvest szn",
     source: "https://en.wikipedia.org/wiki/Harvest_now,_decrypt_later",
+  },
+];
+
+// batch 2 (Baz, 2026-12-06 22:20 Beirut): different narratives, degen style, from this week's market news
+export const AUTO_COINS: AutoCoin[] = [
+  {
+    key: "c35",
+    name: "35 min candle",
+    symbol: "35MIN",
+    description:
+      "btc nuked 13% in like 35 minutes friday night. one candle. thats the coin",
+    source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
+  },
+  {
+    key: "fear8",
+    name: "fear 8",
+    symbol: "FEAR8",
+    description:
+      "fear and greed index hit 8. eight. out of a hundred. we are so back (we are not)",
+    source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+  },
+  {
+    key: "vague",
+    name: "vagueposting",
+    symbol: "VAGUE",
+    description:
+      "whole timeline spent the week vagueposting about a crypto break nobody could show. this coin is also vague",
+    source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
+  },
+  {
+    key: "margin",
+    name: "margin call szn",
+    symbol: "MARGINSZN",
+    description:
+      "margin calls going out across the industry. collateral getting sold. call ur mom not ur lender",
+    source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+  },
+  {
+    key: "notsato",
+    name: "not satoshi",
+    symbol: "NOTSATO",
+    description:
+      "old btc wallet moves, everyone screams, onchain sleuths say not satoshi. this coin is also not satoshi",
+    source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+  },
+  {
+    key: "hike",
+    name: "hike anyway",
+    symbol: "HIKEANYWAY",
+    description:
+      "jobs report came in negative and the market still prices a rate hike. ok then",
+    source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
+  },
+  {
+    key: "sub1t",
+    name: "lowercase trillion",
+    symbol: "SUB1T",
+    description:
+      "btc fell out of the 1 trillion club for the first time since 2024. trillion is lowercase now",
+    source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+  },
+  {
+    key: "jic",
+    name: "just in case",
+    symbol: "JIC",
+    description:
+      "everyone bearish but keeping a little bag just in case. this is that bag",
+    source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+  },
+  {
+    key: "exitdoor",
+    name: "exit door",
+    symbol: "EXITDOOR",
+    description:
+      "exchange inflows highest since the ftx days. everybody running for the same door",
+    source: "https://www.gtokentool.com/en/news/digest/2026-12-05",
+  },
+  {
+    key: "cpimorn",
+    name: "cpi morning",
+    symbol: "CPIMORN",
+    description:
+      "fed decision dec 9, cpi dec 10. wake up, check the chart, go back to bed",
+    source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
   },
 ];
