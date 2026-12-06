@@ -89,7 +89,7 @@ export async function GET() {
         bought += tokDelta;
         solSpent += -solDelta;
         events.push({ kind: "buy", amount: tokDelta.toString(), sol: (-solDelta).toString(), sig, at: tx.blockTime });
-      } else if (solDelta > 0n) {
+      } else if (solDelta > 1_000_000n) {
         events.push({ kind: "in", amount: "0", sol: solDelta.toString(), sig, at: tx.blockTime });
       }
     });
