@@ -27,15 +27,15 @@ const MAX_GAP_MS = 8 * 60_000;
 /** STRK kept for gas on top of the launch fee before each launch. */
 const GAS_STRK = 2n * 10n ** 18n;
 /** A chain link waits at most this long before handing over (Hobby functions stop at 300 s). */
-const LINK_WAIT_MS = 230_000;
-/** A chain that has not written a heartbeat for this long is dead, and a start call may begin a new one. */
-const CHAIN_DEAD_MS = 330_000;
+const LINK_BUDGET_MS = 240_000;
 
 export type Launched = { i: number; symbol: string; token: string; tx: string; at: number };
 export type State = {
   set: string;
   chain?: string;
   beat?: number;
+  /** the running link promises to write again before this time; after it, the job counts as stopped */
+  lease?: number;
   nextAt?: number;
   launched: Launched[];
   pending?: { i: number; tx: string; at: number };
@@ -197,53 +197,62 @@ function nextIndex(s: State): number {
  * Returns whether the chain should go on.
  */
 export async function runLink(chain: string | undefined, origin: string): Promise<{ next?: string; state: State }> {
+  const started = Date.now();
   let s = await readState();
   if (!enabled() || s.done) return { state: s };
-  const now = Date.now();
   if (!chain) {
     // a start call: only begins a chain when none is alive
-    if (s.chain && s.beat && now - s.beat < CHAIN_DEAD_MS) return { state: s };
+    if (alive(s)) return { state: s };
     chain = randomBytes(8).toString("hex");
-    s = { ...s, chain, beat: now, nextAt: s.nextAt ?? now + gap() };
+    s = { ...s, chain, beat: started, lease: started + 60_000, nextAt: s.nextAt ?? started + gap() };
     await writeState(s);
   } else if (s.chain !== chain) {
     return { state: s }; // a newer chain took over
   }
 
-  s = await settlePending(s);
-  if (Date.now() >= (s.nextAt ?? 0) && !s.pending) {
-    const i = nextIndex(s);
-    if (i < 0) {
-      s = { ...s, done: true };
-      await writeState(s);
+  // Vercel refuses long chains of a function calling itself (508), so one link does as much as
+  // it can: it launches every coin that falls due inside its time budget before handing over.
+  for (;;) {
+    s = await settlePending(s);
+    if (Date.now() >= (s.nextAt ?? 0) && !s.pending) {
+      const i = nextIndex(s);
+      if (i >= 0 && (await claim(i))) {
+        try {
+          const { tx } = await launchOne(i, origin);
+          s = { ...s, pending: { i, tx, at: Date.now() }, nextAt: Date.now() + gap(), lastError: undefined };
+          await writeState(s);
+          s = await settlePending(s);
+        } catch (e) {
+          console.error("autolaunch failed", AUTO_COINS[i].symbol, e);
+          // nothing was sent: free the coin's lock so a later try can take it, and retry in a minute
+          await import("@vercel/blob").then((bl) => bl.del(`${base()}/lock-${i}.json`)).catch(() => {});
+          s = { ...s, nextAt: Date.now() + 60_000, lastError: { at: Date.now(), msg: (e instanceof Error ? e.message : String(e)).slice(0, 200) } };
+        }
+      }
+      if (nextIndex(s) < 0 && !s.pending) s = { ...s, done: true };
+    }
+    if (s.done) {
+      await writeState({ ...s, beat: Date.now() });
       return { state: s };
     }
-    if (await claim(i)) {
-      try {
-        const { tx } = await launchOne(i, origin);
-        s = { ...s, pending: { i, tx, at: Date.now() }, nextAt: Date.now() + gap(), lastError: undefined };
-        await writeState(s);
-        s = await settlePending(s);
-      } catch (e) {
-        console.error("autolaunch failed", AUTO_COINS[i].symbol, e);
-        // nothing was sent: free the coin's lock so a later link retries it, and try again in a minute
-        await import("@vercel/blob").then((b) => b.del(`${base()}/lock-${i}.json`)).catch(() => {});
-        s = { ...s, nextAt: Date.now() + 60_000, lastError: { at: Date.now(), msg: (e instanceof Error ? e.message : String(e)).slice(0, 200) } };
-      }
+    const wait = Math.max(0, (s.nextAt ?? Date.now()) - Date.now());
+    if (Date.now() - started + wait > LINK_BUDGET_MS) {
+      // hand over; if the handover is refused, the lease runs out in a minute and any status check restarts the job
+      s = { ...s, beat: Date.now(), lease: Date.now() + 60_000 };
+      await writeState(s);
+      return { next: chain, state: s };
     }
-    if (nextIndex(s) < 0 && !s.pending) s = { ...s, done: true };
+    s = { ...s, beat: Date.now(), lease: Date.now() + wait + 60_000 };
+    await writeState(s);
+    await sleep(wait);
+    const fresh = await readState();
+    if (fresh.chain !== chain) return { state: fresh };
+    s = fresh;
   }
-  s = { ...s, beat: Date.now() };
-  await writeState(s);
-  if (s.done) return { state: s };
+}
 
-  // wait toward the next launch, staying inside the function's time limit
-  const wait = Math.max(0, Math.min((s.nextAt ?? Date.now()) - Date.now(), LINK_WAIT_MS));
-  await sleep(wait);
-  const fresh = await readState();
-  if (fresh.chain !== chain) return { state: fresh };
-  await writeState({ ...fresh, beat: Date.now() });
-  return { next: chain, state: fresh };
+function alive(s: State): boolean {
+  return !!(s.chain && s.lease && Date.now() < s.lease && !s.done);
 }
 
 export async function status() {
@@ -261,7 +270,7 @@ export async function status() {
     deployed,
     strk: strk?.toString() ?? null,
     needStrk: ((feeStrk + GAS_STRK / 2n) * BigInt(left) + GAS_STRK).toString(),
-    running: !!(s.chain && s.beat && Date.now() - s.beat < CHAIN_DEAD_MS && !s.done),
+    running: alive(s),
     done: !!s.done,
     nextAt: s.nextAt ?? null,
     pending: s.pending ?? null,

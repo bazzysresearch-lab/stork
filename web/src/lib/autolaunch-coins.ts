@@ -49,43 +49,43 @@ export const AUTO_COINS: AutoCoin[] = [
     source: "https://decrypt.co/384455/bitcoin-plunges-double-digits-as-big-tech-urges-switch-to-post-quantum-cryptography",
   },
   {
-    key: "latcat",
-    name: "Lattice Cat",
+    key: "latcat-d",
+    name: "lattice cat",
     symbol: "LATCAT",
     description:
-      "Every chain is racing to lattice signatures like Falcon and ML-DSA. This cat lives on the lattice and is both safe and not safe until you check the chart.",
+      "cat sits on the lattice. falcon, ml-dsa, whatever. quantum computer cant touch him. every chain is moving here btw",
     source: "https://decrypt.co/384554/from-bitcoin-to-zcash-how-crypto-projects-are-moving-to-go-quantum-safe",
   },
   {
-    key: "dormkey",
-    name: "Dormant Keys",
+    key: "dormkey-d",
+    name: "sleepy keys",
     symbol: "DORMKEY",
     description:
-      "Old coins whose public keys already sit on-chain and have not moved in years are the most exposed to a future quantum computer. A coin for the sleeping keys nobody can wake.",
+      "old coins with their pubkeys just sitting out in the open since forever. q day shows up and they get yoinked. wake up anon",
     source: "https://www.blockrise.com/en/resources/quantum-computing-and-bitcoin",
   },
   {
-    key: "qclock",
-    name: "Q-Day Clock",
+    key: "qclock-d",
+    name: "q day clock",
     symbol: "QCLOCK",
     description:
-      "Bitcoin quantum proposals due end of January 2027, Solana asset protection by March 2027, Ethereum's PQ devnet on December 8. The countdown coin for Q-Day.",
+      "tick tock. btc devs got till end of jan, sol till march, eth pq devnet goes live dec 8. clocks running",
     source: "https://forklog.com/en/week-in-review-bitcoin-drops-to-41000-as-u-s-authorities-urge-move-to-post-quantum-cryptography/",
   },
   {
-    key: "kshield",
-    name: "Keccak Shield",
+    key: "kshield-d",
+    name: "keccak shield",
     symbol: "KSHIELD",
     description:
-      "Ethereum researchers recommended Keccak-256 hashing for post-quantum upgrades to validators, accounts and blobs. Hashes are the shield quantum computers cannot crack fast.",
+      "eth researchers say keccak-256 holds up vs quantum. hash go brrr. shield up",
     source: "https://www.theblock.co/news/ecosystems/2026-12-03-starkware-pitches-quantum-resistant-vault-replace-ethereum-starknets-settlement-layer-449655",
   },
   {
-    key: "hndl",
-    name: "Harvest Now",
+    key: "hndl-d",
+    name: "harvest now",
     symbol: "HNDL",
     description:
-      "Harvest now, decrypt later: record encrypted data today and break it once quantum computers arrive. The reason everyone is migrating now. A coin for the harvest.",
+      "they recording ur encrypted stuff today and decrypting it later when the quantum box shows up. harvest szn",
     source: "https://en.wikipedia.org/wiki/Harvest_now,_decrypt_later",
   },
 ];
