@@ -1,6 +1,7 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { WalletAccount } from "starknet";
 import { provider } from "@/lib/chain";
 import { normalizeAddress } from "@/lib/config";
@@ -136,12 +137,62 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
 export function WalletButton() {
   const { address, open, disconnect, connecting } = useWallet();
+  const [menu, setMenu] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setMenu(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+
   if (address) {
     return (
-      <button className="btn btn-ghost num" onClick={disconnect} title="Disconnect">
-        <span className="h-2 w-2 rounded-full bg-up" />
-        {shortAddress(address)}
-      </button>
+      <div className="relative" ref={ref}>
+        <button className="btn btn-ghost num" onClick={() => setMenu((m) => !m)} aria-haspopup="menu" aria-expanded={menu}>
+          <span className="h-2 w-2 rounded-full bg-up" />
+          {shortAddress(address)}
+        </button>
+        {menu && (
+          <div role="menu" className="card absolute right-0 top-full z-50 mt-2 flex w-48 flex-col p-1.5 text-sm">
+            <Link role="menuitem" href="/profile" className="rounded-xl px-3 py-2 font-medium hover:bg-white/5" onClick={() => setMenu(false)}>
+              Profile
+            </Link>
+            <button
+              role="menuitem"
+              className="rounded-xl px-3 py-2 text-left font-medium hover:bg-white/5"
+              onClick={() => {
+                void navigator.clipboard.writeText(address);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1200);
+              }}
+            >
+              {copied ? "Copied" : "Copy address"}
+            </button>
+            <button
+              role="menuitem"
+              className="rounded-xl px-3 py-2 text-left font-medium text-down hover:bg-white/5"
+              onClick={() => {
+                setMenu(false);
+                disconnect();
+              }}
+            >
+              Disconnect
+            </button>
+          </div>
+        )}
+      </div>
     );
   }
   return (
