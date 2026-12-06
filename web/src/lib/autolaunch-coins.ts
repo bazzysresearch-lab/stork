@@ -17,7 +17,7 @@ export type AutoCoin = {
 
 export const SOLARK_X = "https://x.com/solarkdotfun";
 /** the batch the job runs now; the first batch (pqc-2026-12) is kept below as PQC_BATCH_1 for the record */
-export const AUTO_SET = "degen-2026-12-b2";
+export const AUTO_SET = "starknet-2026-12-b3";
 
 export const PQC_BATCH_1: AutoCoin[] = [
   {
@@ -103,7 +103,7 @@ export const PQC_BATCH_1: AutoCoin[] = [
 ];
 
 // batch 2 (Baz, 2026-12-06 22:20 Beirut): different narratives, degen style, from this week's market news
-export const AUTO_COINS: AutoCoin[] = [
+export const DEGEN_BATCH_2: AutoCoin[] = [
   {
     key: "c35",
     name: "35 min candle",
@@ -189,5 +189,72 @@ export const AUTO_COINS: AutoCoin[] = [
     source: "https://thecryptodesk.substack.com/p/the-crypto-desk-saturday-5-december",
     image: "/c/cpimorn.jpg",
     noX: true,
+  },
+];
+
+// batch 3 (Baz, 2026-12-06 22:43 Beirut: memes about the Starknet community moving forward), messy degen style
+export const AUTO_COINS: AutoCoin[] = [
+  {
+    key: "wesoback",
+    name: "we so back",
+    symbol: "WESOBACK",
+    description: "starknet is dead (2023, 2024, 2025)\nstarknet is so back (now)",
+    source: "https://coinpaper.com/39791/why-is-starknet-up-20-while-bitcoin-and-ethereum-crash",
+    image: "/c/wesoback.jpg",
+  },
+  {
+    key: "feltcute",
+    name: "felt cute",
+    symbol: "FELTCUTE",
+    description: "cairo devs at 3am writing felt252 and shipping anyway. might delete later",
+    source: "",
+    image: "/c/feltcute.png",
+    noSite: true,
+  },
+  {
+    key: "stlbuildn",
+    name: "still buildin",
+    symbol: "STLBUILDN",
+    description: "",
+    source: "",
+    image: "/c/stlbuildn.jpg",
+    noX: true,
+    noSite: true,
+  },
+  {
+    key: "btcfiszn",
+    name: "btcfi szn",
+    symbol: "BTCFISZN",
+    description: "btc on starknet doing stuff. stake it, lp it, whatever. szn",
+    source: "",
+    image: "/c/btcfiszn.png",
+    noSite: true,
+  },
+  {
+    key: "proveit",
+    name: "prove it",
+    symbol: "PROVEIT",
+    description: "dont trust. verify the proof",
+    source: "",
+    image: "/c/proveit.jpg",
+    noX: true,
+    noSite: true,
+  },
+  {
+    key: "nevrleft",
+    name: "never left",
+    symbol: "NEVRLEFT",
+    description: "everyone left. we didnt. gm",
+    source: "",
+    image: "/c/nevrleft.png",
+    noSite: true,
+  },
+  {
+    key: "vaultszn",
+    name: "VAULT szn",
+    symbol: "VAULTSZN",
+    description: "quantum vault chain coming, strk on both sides, no new token. bullish i guess",
+    source: "https://www.theblock.co/news/ecosystems/2026-12-03-starkware-pitches-quantum-resistant-vault-replace-ethereum-starknets-settlement-layer-449655",
+    image: "/c/vaultszn.jpg",
   },
 ];

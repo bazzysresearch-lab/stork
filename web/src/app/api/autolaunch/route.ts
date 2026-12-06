@@ -40,7 +40,8 @@ export async function GET(req: Request) {
     if (new URL(req.url).searchParams.get("testbuy") === "hvault") return Response.json(await testBuyOnce(), { headers: { "cache-control": "no-store" } });
     const st = await status();
     // watchdog: anyone looking at the status revives a chain that died (deploys can cut one)
-    if (st.enabled && !st.done && !st.running) {
+    // ?peek=1 only reads; anything else also restarts a stopped job
+    if (st.enabled && !st.done && !st.running && new URL(req.url).searchParams.get("peek") !== "1") {
       const origin = selfOrigin(req);
       after(() => hop(`${origin}/api/autolaunch`).catch((e) => console.error("autolaunch revive failed", e)));
     }
