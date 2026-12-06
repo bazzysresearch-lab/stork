@@ -3,6 +3,7 @@ import Link from "next/link";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/jetbrains-mono";
 import "./globals.css";
+import { Analytics } from "@vercel/analytics/next";
 import { StorkMark } from "@/components/Brand";
 import { WalletButton, WalletProvider } from "@/components/Wallet";
 import { NETWORK, PREVIEW_MODE } from "@/lib/config";
@@ -65,6 +66,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </div>
           </footer>
         </WalletProvider>
+        <Analytics />
       </body>
     </html>
   );
