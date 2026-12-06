@@ -50,7 +50,7 @@ export async function GET() {
     const started = Date.now();
     const quote = await a.quoteTransferRemoteGas({
       destination: STARKNET_DOMAIN,
-      sender: "6sbzC1eH4FTujJXWj51eQe25cYvr4xfXbJ1vAj7j2k5J",
+      sender: process.env.SOLBRIDGE_PROBE_SENDER || "5tzFkiKscXHK5ZXCGbXZxdw7gTjjD1mBwuoFbhUvuAi9",
       recipient: "0x078d90a43fca94d93dd061d54d7d0dc008a35bb00f3e05ee3c4e442e0b6ba73d",
       amount: 50_000_000n,
     });
