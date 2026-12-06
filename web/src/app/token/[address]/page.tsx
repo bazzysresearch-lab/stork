@@ -27,7 +27,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
   const trades = useAsync(async () => (token.data ? getTrades(token.data) : []), [token.data?.address, token.data?.quoteReserve.toString()]);
 
   if (token.loading && !token.data) return <div className="card h-96 animate-pulse" />;
-  if (token.error) return <p className="text-down">Could not load this coin: {token.error}</p>;
+  if (token.error && !token.data) return <p className="text-muted">This coin is taking longer than usual to load. Retrying…</p>;
   if (!token.data || !config.data) {
     return (
       <div className="card p-10 text-center">

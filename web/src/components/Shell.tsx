@@ -10,6 +10,7 @@ const NAV: { label: string; href: string }[] = [
   { label: "Explore", href: "/" },
   { label: "Launch", href: "/launch" },
   { label: "Cash out", href: "/deposit" },
+  { label: "Buyback", href: "/buyback" },
   { label: "Profile", href: "/profile" },
   { label: "Docs", href: "/docs" },
 ];

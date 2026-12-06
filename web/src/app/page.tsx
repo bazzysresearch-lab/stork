@@ -68,7 +68,7 @@ export default function HomePage() {
           <input className="input sm:max-w-xs" placeholder="Search name, ticker or address" aria-label="Search coins" value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
 
-        {tokens.error && <p className="mt-8 text-down">Could not load coins: {tokens.error}</p>}
+        {tokens.error && !tokens.data && <p className="mt-8 text-muted">Loading coins is taking longer than usual. Retrying…</p>}
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {tokens.loading && !tokens.data && Array.from({ length: 6 }).map((_, i) => <div key={i} className="card h-[150px] animate-pulse" />)}
           {shown.map((t) => (

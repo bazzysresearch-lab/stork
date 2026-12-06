@@ -103,7 +103,7 @@ export async function GET() {
       burned: burned.toString(),
       lastRun,
       nextRun: lastRun ? lastRun + RUN_EVERY_H * 3600 : null,
-      events: events.slice(0, 8),
+      events: events.slice(0, 20),
     };
   } catch (e) {
     out.solanaError = e instanceof Error ? e.message.slice(0, 120) : "error";

@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { BUYBACK_MODE, SOLARK_MINT } from "@/lib/config";
 
-type Status = {
+export type FlywheelStatus = {
   solanaWallet: string;
   starknetWallet: string;
   runEveryHours: number;
@@ -11,8 +12,8 @@ type Status = {
   solana?: { sol: string; decimals: number; supply: string; solSpent: string; bought: string; burned: string; lastRun: number | null; nextRun: number | null; events: { kind: "buy" | "burn" | "in"; amount: string; sol?: string; sig: string; at: number | null }[] };
 };
 
-const n = (raw: string | undefined, dec: number, digits = 2) => (raw ? Number(raw) / 10 ** dec : 0).toLocaleString(undefined, { maximumFractionDigits: digits });
-const ago = (t: number | null) => {
+export const n = (raw: string | undefined, dec: number, digits = 2) => (raw ? Number(raw) / 10 ** dec : 0).toLocaleString(undefined, { maximumFractionDigits: digits });
+export const ago = (t: number | null) => {
   if (!t) return "—";
   const s = Math.round(Date.now() / 1000 - t);
   if (s < 0) return `in ${Math.ceil(-s / 60)} min`;
@@ -20,14 +21,14 @@ const ago = (t: number | null) => {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   return `${Math.round(s / 86400)} d ago`;
 };
-const until = (t: number | null) => {
+export const until = (t: number | null) => {
   if (!t) return "after the first run";
   const s = Math.round(t - Date.now() / 1000);
   if (s <= 0) return "any minute";
   return s < 3600 ? `in ${Math.ceil(s / 60)} min` : `in ${(s / 3600).toFixed(1)} h`;
 };
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+export function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="rounded-xl border border-line bg-white/[0.02] p-4">
       <p className="text-xs text-muted">{label}</p>
@@ -37,17 +38,45 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
-/** Homepage panel: Solark's share of trading fees buys $SOLARK on Solana and burns it. Live status from /api/flywheel. */
-export function FlywheelPanel() {
-  const [copied, setCopied] = useState(false);
-  const [st, setSt] = useState<Status | null>(null);
-
+/** Live buyback status from /api/flywheel, refreshed every minute. */
+export function useFlywheel() {
+  const [st, setSt] = useState<FlywheelStatus | null>(null);
   useEffect(() => {
     const load = () => fetch("/api/flywheel").then((r) => r.json()).then(setSt).catch(() => undefined);
     load();
     const t = setInterval(load, 60_000);
     return () => clearInterval(t);
   }, []);
+  return st;
+}
+
+/** Buy, burn and incoming SOL events with Solscan links. */
+export function Activity({ st, limit }: { st: FlywheelStatus | null; limit?: number }) {
+  const s = st?.solana;
+  const dec = s?.decimals ?? 6;
+  if (!s || s.events.length === 0) return <p className="py-3 text-sm text-muted">No buybacks yet. The first one shows here.</p>;
+  return (
+    <ul className="divide-y divide-line/60 text-sm">
+      {s.events.slice(0, limit ?? s.events.length).map((e) => (
+        <li key={e.sig} className="flex items-center gap-3 py-2">
+          <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${e.kind === "burn" ? "bg-coral/15 text-coral" : e.kind === "buy" ? "bg-up/15 text-up" : "bg-white/[0.06] text-muted"}`}>{e.kind === "burn" ? "Burn" : e.kind === "buy" ? "Buy" : "SOL in"}</span>
+          <span className="num">
+            {e.kind === "burn" && `${n(e.amount, dec, 0)} $SOLARK burned`}
+            {e.kind === "buy" && `${n(e.sol, 9, 4)} SOL → ${n(e.amount, dec, 0)} $SOLARK`}
+            {e.kind === "in" && `${n(e.sol, 9, 4)} SOL received`}
+          </span>
+          <span className="ml-auto text-xs text-muted">{ago(e.at)}</span>
+          <a className="text-xs text-coral hover:underline" href={`https://solscan.io/tx/${e.sig}`} target="_blank" rel="noreferrer">View</a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Homepage panel: Solark's share of trading fees buys $SOLARK on Solana and burns it. Live status from /api/flywheel. */
+export function FlywheelPanel() {
+  const [copied, setCopied] = useState(false);
+  const st = useFlywheel();
 
   const s = st?.solana;
   const k = st?.starknet;
@@ -69,7 +98,7 @@ export function FlywheelPanel() {
           <h2 className="mt-2 text-2xl font-bold sm:text-3xl" style={{ fontFamily: "var(--font-display)" }}>
             Every trade buys <span className="grad-text">$SOLARK</span>
           </h2>
-          <p className="mt-2 text-sm text-muted">Platform fees buy and burn $SOLARK on Solana, every {st?.runEveryHours ?? 6} h.</p>
+          <p className="mt-2 text-sm text-muted">Platform fees buy and burn $SOLARK on Solana, every {st?.runEveryHours ?? 6} h. <Link href="/buyback" className="font-semibold text-coral hover:underline">How it works →</Link></p>
         </div>
         <div className="flex flex-col gap-2 sm:flex-row lg:flex-col">
           <a className="btn btn-primary" href={`https://pump.fun/coin/${SOLARK_MINT}`} target="_blank" rel="noreferrer">Buy $SOLARK on pump.fun</a>
@@ -98,20 +127,7 @@ export function FlywheelPanel() {
       {s && s.events.length > 0 && (
         <div className="mt-5">
           <p className="text-xs font-bold uppercase tracking-wider text-muted">Recent activity</p>
-          <ul className="mt-2 divide-y divide-line/60 text-sm">
-            {s.events.map((e) => (
-              <li key={e.sig} className="flex items-center gap-3 py-2">
-                <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${e.kind === "burn" ? "bg-coral/15 text-coral" : e.kind === "buy" ? "bg-up/15 text-up" : "bg-white/[0.06] text-muted"}`}>{e.kind === "burn" ? "Burn" : e.kind === "buy" ? "Buy" : "SOL in"}</span>
-                <span className="num">
-                  {e.kind === "burn" && `${n(e.amount, dec, 0)} $SOLARK burned`}
-                  {e.kind === "buy" && `${n(e.sol, 9, 4)} SOL → ${n(e.amount, dec, 0)} $SOLARK`}
-                  {e.kind === "in" && `${n(e.sol, 9, 4)} SOL received`}
-                </span>
-                <span className="ml-auto text-xs text-muted">{ago(e.at)}</span>
-                <a className="text-xs text-coral hover:underline" href={`https://solscan.io/tx/${e.sig}`} target="_blank" rel="noreferrer">View</a>
-              </li>
-            ))}
-          </ul>
+          <div className="mt-2"><Activity st={st} limit={5} /></div>
         </div>
       )}
 

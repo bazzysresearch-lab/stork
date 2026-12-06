@@ -214,15 +214,50 @@ async function withCurve(l: Launched): Promise<TokenInfo> {
   };
 }
 
+/** Runs `fn` over `items`, at most `limit` at a time, so a long coin list does not flood the node. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]);
+      }
+    }),
+  );
+  return out;
+}
+
+// In the browser, coin data comes from /api/coins: one server read shared by every visitor (cached at the edge).
+const inBrowser = typeof window !== "undefined";
+const bigReviver = (_k: string, v: unknown) => (v && typeof v === "object" && "$b" in (v as object) ? BigInt((v as { $b: string }).$b) : v);
+async function fromApi<T>(path: string): Promise<T> {
+  const r = await fetch(path);
+  const text = await r.text();
+  if (!r.ok) throw new Error("The Starknet network is busy. Retrying in a few seconds.");
+  return JSON.parse(text, bigReviver) as T;
+}
+
 export async function listTokens(): Promise<TokenInfo[]> {
   if (PREVIEW_MODE) return previewTokens();
+  if (inBrowser) return fromApi<TokenInfo[]>("/api/coins");
+  return listTokensDirect();
+}
+
+export async function listTokensDirect(): Promise<TokenInfo[]> {
   const events = await allEvents([[SEL_LAUNCHED]]);
   const launched = events.map(decodeLaunched).filter((l) => !HIDDEN_TOKENS.has(l.address)).reverse();
-  return Promise.all(launched.map(withCurve));
+  return mapLimit(launched, 4, withCurve);
 }
 
 export async function getToken(address: string): Promise<TokenInfo | null> {
   if (PREVIEW_MODE) return previewToken(address);
+  if (inBrowser) return fromApi<TokenInfo | null>(`/api/coins?address=${encodeURIComponent(address)}`);
+  return getTokenDirect(address);
+}
+
+export async function getTokenDirect(address: string): Promise<TokenInfo | null> {
   const events = await allEvents([[SEL_LAUNCHED], [address]]);
   if (events.length === 0) return null;
   return withCurve(decodeLaunched(events[0]));
