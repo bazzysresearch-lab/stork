@@ -87,6 +87,14 @@ body {
 .btn-primary:hover:not(:disabled) {
   background: var(--color-coral-soft);
 }
+/* Binance gold, for paying with BNB */
+.btn-bnb {
+  background: #f0b90b;
+  color: #181a20;
+}
+.btn-bnb:hover:not(:disabled) {
+  background: #fcd535;
+}
 .btn-coral {
   background: var(--color-coral);
   color: #fff;

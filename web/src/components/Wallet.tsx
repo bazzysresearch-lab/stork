@@ -48,7 +48,8 @@ type WalletState = {
   /** the Solana address behind a Phantom connection */
   solanaAddress: string | null;
   connecting: boolean;
-  open: () => void;
+  /** opens the connect dialog; "bnb" shows only the BNB Chain wallets (MetaMask, Rabby, ...), "sol" only Phantom and Starknet wallets */
+  open: (mode?: "bnb" | "sol") => void;
   disconnect: () => void;
 };
 
@@ -78,6 +79,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [address, setAddress] = useState<string | null>(null);
   const [connecting, setConnecting] = useState(false);
   const [modal, setModal] = useState(false);
+  const [mode, setMode] = useState<"bnb" | "sol" | undefined>(undefined);
+  const bnbOnly = mode === "bnb";
   const [wallets, setWallets] = useState<(InjectedWallet & { raw: unknown })[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [solanaAddress, setSolanaAddress] = useState<string | null>(null);
@@ -204,7 +207,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(t);
   }, [connect]);
 
-  const open = useCallback(() => {
+  const open = useCallback((m?: "bnb" | "sol") => {
+    setMode(m);
     setWallets(injectedWallets());
     setPhantomHere(hasPhantom());
     void findEvmWallets().then(setEvmWallets);
@@ -244,8 +248,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       {modal && (
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setModal(false)}>
           <div role="dialog" aria-modal="true" aria-label="Connect wallet" className="card w-full max-w-sm p-6" onClick={(e) => e.stopPropagation()}>
-            <h2 className="text-lg font-bold">Connect</h2>
+            <h2 className="text-lg font-bold">{bnbOnly ? "Connect BNB" : mode === "sol" ? "Connect Solana" : "Connect"}</h2>
             <p className="mt-1 text-sm text-muted">Solark never sees your keys. You approve every action in your wallet.</p>
+            {bnbOnly && evmWallets.length === 0 && (
+              <div className="mt-5">
+                <a className="btn btn-bnb w-full" href="https://metamask.io/download" target="_blank" rel="noreferrer">
+                  <BnbIcon />
+                  Get MetaMask
+                </a>
+                <p className="mt-2 text-xs text-muted">Any BNB Chain wallet works: MetaMask, Rabby, Trust, OKX, Binance Wallet. Install one, then come back.</p>
+              </div>
+            )}
+            {!bnbOnly && (
             <div className="mt-5">
               {phantomHere ? (
                 <button className="btn btn-primary w-full" disabled={connecting} onClick={() => connect(PHANTOM_ID)}>
@@ -263,22 +277,23 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 {NETWORK !== "mainnet" ? " Testnet: no real funds." : ""}
               </p>
             </div>
-            {evmWallets.length > 0 && (
+            )}
+            {mode !== "sol" && evmWallets.length > 0 && (
               <>
-                <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Or pay with BNB</p>
-                <div className="mt-2 flex flex-col gap-2">
+                {!bnbOnly && <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Or pay with BNB</p>}
+                <div className={`${bnbOnly ? "mt-5" : "mt-2"} flex flex-col gap-2`}>
                   {evmWallets.map((w) => (
-                    <button key={w.uuid} className="btn btn-ghost justify-start" disabled={connecting} onClick={() => connect(`evm:${w.rdns}`)}>
+                    <button key={w.uuid} className={`btn ${bnbOnly ? "btn-bnb" : "btn-ghost"} justify-start`} disabled={connecting} onClick={() => connect(`evm:${w.rdns}`)}>
                       {w.icon.startsWith("data:image") ? <img src={w.icon} alt="" width={20} height={20} /> : null}
                       {w.name}
-                      <span className="ml-auto text-xs font-normal text-muted">BNB Chain</span>
+                      <span className={`ml-auto text-xs font-normal ${bnbOnly ? "opacity-70" : "text-muted"}`}>BNB Chain</span>
                     </button>
                   ))}
                 </div>
                 <p className="mt-2 text-xs text-muted">Your wallet signs one message that opens a Solark account on Starknet for it. Only sign it on solark.fun.</p>
               </>
             )}
-            {wallets.length > 0 && (
+            {!bnbOnly && wallets.length > 0 && (
               <>
                 <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Or a Starknet wallet</p>
                 <div className="mt-2 flex flex-col gap-2">
@@ -298,6 +313,15 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         </div>
       )}
     </Ctx.Provider>
+  );
+}
+
+/** The BNB mark: a diamond of five squares, drawn in the button's text colour. */
+function BnbIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2.5 15.1 5.6 12 8.7 8.9 5.6ZM18.4 8.9 21.5 12 18.4 15.1 15.3 12ZM5.6 8.9 8.7 12 5.6 15.1 2.5 12ZM12 8.9 15.1 12 12 15.1 8.9 12ZM12 15.3 15.1 18.4 12 21.5 8.9 18.4Z" />
+    </svg>
   );
 }
 
@@ -375,8 +399,17 @@ export function WalletButton() {
     );
   }
   return (
-    <button className="btn btn-primary" onClick={open} disabled={connecting}>
-      {connecting ? "Connecting…" : "Connect"}
-    </button>
+    <div className="flex items-center gap-2">
+      <span className="hidden whitespace-nowrap text-sm font-semibold text-muted xl:inline">Deploy with:</span>
+      <button className="btn btn-primary whitespace-nowrap" onClick={() => open("sol")} disabled={connecting} aria-label="Connect Solana">
+        <PhantomIcon />
+        {connecting ? "…" : <><span className="hidden xl:inline">Connect Solana</span><span className="xl:hidden">Solana</span></>}
+      </button>
+      <button className="btn btn-bnb whitespace-nowrap" onClick={() => open("bnb")} disabled={connecting} aria-label="Connect BNB">
+        <BnbIcon />
+        <span className="hidden xl:inline">Connect BNB</span>
+        <span className="xl:hidden">BNB</span>
+      </button>
+    </div>
   );
 }
