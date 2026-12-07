@@ -20,7 +20,7 @@ const ZERO: Balances = { quote: 0n, token: 0n };
 export function TradePanel({ token, config, onDone }: { token: TokenInfo; config: LaunchpadConfig; onDone: () => void }) {
   const { account, address, wallet, kind, open } = useWallet();
   // protected (STRK20) trading needs a Starknet wallet that holds a viewing key; a Phantom account has none
-  const canProtect = protectedAvailable(token) && kind !== "solana";
+  const canProtect = protectedAvailable(token) && kind === "starknet";
   const [isProtected, setProtected] = useState(false);
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [amount, setAmount] = useState("");
