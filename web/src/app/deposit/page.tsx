@@ -133,7 +133,7 @@ export default function DepositPage() {
       <div className="mx-auto max-w-xl">
         <h1 className="hero-title text-4xl">Deposit from Solana</h1>
         <p className="mt-2 text-muted">Bring USDC from your Solana wallet and buy Starknet coins with it. Connect Phantom to start.</p>
-        <button className="btn btn-primary mt-6" onClick={open}>Connect Phantom</button>
+        <button className="btn btn-primary mt-6" onClick={() => open()}>Connect Phantom</button>
         {kind === "starknet" && (
           <p className="mt-4 text-sm text-muted">
             You are connected with a Starknet wallet. Use the <Link className="text-coral hover:underline" href="/bridge">bridge</Link> instead, or disconnect and connect Phantom.

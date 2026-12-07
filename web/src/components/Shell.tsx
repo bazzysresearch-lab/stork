@@ -44,17 +44,17 @@ export function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b border-line/70 bg-ink/80 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6 xl:gap-6">
           <Logo />
-          <nav className="hidden items-center gap-1 md:flex">{links}</nav>
-          <div className="ml-auto flex items-center gap-2">
-            {NETWORK !== "mainnet" && <span className="num hidden rounded-full border border-coral/30 bg-coral/5 px-3 py-1.5 text-[11px] text-coral sm:block">TESTNET</span>}
+          <nav className="hidden items-center gap-1 lg:flex">{links}</nav>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {NETWORK !== "mainnet" && <span className="num hidden rounded-full border border-coral/30 bg-coral/5 px-3 py-1.5 text-[11px] text-coral 2xl:block">TESTNET</span>}
             <XLink />
             <WalletButton />
           </div>
         </div>
         {/* phone: the same links in one scrolling row */}
-        <nav className="flex items-center gap-1 overflow-x-auto px-3 pb-2 md:hidden">{links}</nav>
+        <nav className="flex items-center gap-1 overflow-x-auto px-3 pb-2 lg:hidden">{links}</nav>
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 pb-20 pt-8 sm:px-6">{children}</main>

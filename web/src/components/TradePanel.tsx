@@ -207,7 +207,7 @@ export function TradePanel({ token, config, onDone }: { token: TokenInfo; config
           {busy ? "Confirm in your wallet…" : `Shield ${amount} ${inSymbol} first`}
         </button>
       ) : (
-        <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || (!!address && (quote.raw <= 0n || insufficient))} onClick={address ? submit : open}>
+        <button className={`btn mt-4 w-full ${side === "buy" ? "btn-primary" : "btn-ghost"}`} disabled={PREVIEW_MODE || busy || (!!address && (quote.raw <= 0n || insufficient))} onClick={address ? submit : () => open()}>
           {PREVIEW_MODE ? "Trading opens when the contract is live" : busy ? (kind === "solana" ? "Approve in Phantom…" : "Confirm in your wallet…") : !address ? "Connect to trade" : insufficient ? `Not enough ${protectedOn ? "protected " : ""}${inSymbol}` : `${side === "buy" ? "Buy" : "Sell"} ${token.symbol}${protectedOn ? " (protected)" : ""}`}
         </button>
       )}

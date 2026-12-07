@@ -56,7 +56,7 @@ export default function ProfilePage() {
       <div className="card mx-auto max-w-md p-10 text-center">
         <h1 className="text-xl font-bold">Your profile</h1>
         <p className="mt-1 text-muted">Connect to see the coins you hold, the coins you launched and your creator fees.</p>
-        <button className="btn btn-primary mt-5" onClick={open}>Connect</button>
+        <button className="btn btn-primary mt-5" onClick={() => open()}>Connect</button>
       </div>
     );
   }
