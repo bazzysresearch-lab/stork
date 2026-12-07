@@ -9,6 +9,7 @@ import { NETWORK, X_URL } from "@/lib/config";
 const NAV: { label: string; href: string }[] = [
   { label: "Explore", href: "/" },
   { label: "Launch", href: "/launch" },
+  { label: "$SOLARK pairs", href: "/solark" },
   { label: "Cash out", href: "/deposit" },
   { label: "Buyback", href: "/buyback" },
   { label: "Profile", href: "/profile" },

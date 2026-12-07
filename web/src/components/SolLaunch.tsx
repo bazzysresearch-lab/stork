@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Call } from "starknet";
 import { useWallet } from "./Wallet";
 import { balanceOf, provider } from "@/lib/chain";
-import { EXPLORER, MIN_FIRST_BUY_LAMPORTS, NETWORK, SOLANA_EXPLORER_CLUSTER, SOL_TOKEN, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
+import { EXPLORER, MIN_FIRST_BUY_LAMPORTS, NETWORK, isSolarkPair, SOLANA_EXPLORER_CLUSTER, SOL_TOKEN, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "@/lib/config";
 import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { gasReserve, preferGasToken } from "@/lib/phantom";
@@ -20,7 +20,7 @@ const SOL_FEE_ROOM = 5_000_000n;
 /** extra SOL swapped for the launch fee, so a small price move on the way cannot leave it short */
 const FEE_MARGIN_PCT = 5n;
 
-type OneTap = { enabled: boolean; lamports?: bigint; buyStrk?: bigint; error?: string };
+type OneTap = { enabled: boolean; lamports?: bigint; buyStrk?: bigint; solark?: bigint; error?: string };
 type LaunchResult = { status: string; token?: string; reason?: string; refundSig?: string; launchTx?: string; handoverTx?: string; retry?: boolean; error?: string };
 const PENDING_KEY = "solark:onetap";
 const STRK_ADDR = 0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938dn;
@@ -102,16 +102,16 @@ export function SolLaunch(p: {
     if (!active) return;
     let live = true;
     const t = setTimeout(() => {
-      fetch(`/api/launcher?buy=${buyLamports}`)
+      fetch(`/api/launcher?buy=${buyLamports}${p.quote ? `&quote=${p.quote.address}` : ""}`)
         .then((r) => r.json())
-        .then((j) => live && setOneTap(j.enabled ? { enabled: true, lamports: j.lamports ? BigInt(j.lamports) : undefined, buyStrk: j.buyStrk ? BigInt(j.buyStrk) : undefined, error: j.error } : { enabled: false }))
+        .then((j) => live && setOneTap(j.enabled ? { enabled: true, lamports: j.lamports ? BigInt(j.lamports) : undefined, buyStrk: j.buyStrk ? BigInt(j.buyStrk) : undefined, solark: j.solark ? BigInt(j.solark) : undefined, error: j.error } : { enabled: false }))
         .catch(() => live && setOneTap({ enabled: false }));
     }, 400);
     return () => {
       live = false;
       clearTimeout(t);
     };
-  }, [active, buyLamports]);
+  }, [active, buyLamports, p.quote]);
 
   // a one-tap launch that was paid but not finished (page closed): finish it
   useEffect(() => {
@@ -131,7 +131,13 @@ export function SolLaunch(p: {
 
   const tapOn = !!oneTap?.enabled && oneTap.lamports !== undefined && !oneTap.error;
   const tapStrkPair = !!p.quote && BigInt(p.quote.address) === STRK_ADDR;
-  const coins = p.quote && tapOn && tapStrkPair && oneTap!.buyStrk ? coinsFor(p.quote, oneTap!.buyStrk) : p.quote && buyQuote ? coinsFor(p.quote, buyQuote) : 0n;
+  // a $SOLARK pair launches only in one tap: its first buy comes from Solark's $SOLARK, not from a swap
+  const solarkPair = isSolarkPair(p.quote?.address);
+  const coins =
+    p.quote && tapOn && solarkPair && oneTap!.solark ? coinsFor(p.quote, oneTap!.solark)
+    : p.quote && tapOn && tapStrkPair && oneTap!.buyStrk ? coinsFor(p.quote, oneTap!.buyStrk)
+    : p.quote && buyQuote ? coinsFor(p.quote, buyQuote) : 0n;
+  const twoStep = NETWORK === "mainnet" && !solarkPair;
   const pct = (toNumber(coins) / 1_000_000_000) * 100;
   const safePct = p.maxPct * 0.97;
   const tooBig = pct > safePct;
@@ -334,10 +340,12 @@ export function SolLaunch(p: {
             {busy ? "Working, keep this page open…" : "Launch in one tap"}
           </button>
           <p className="text-xs text-muted">One approval in Phantom. Solark launches the coin for you on Starknet, makes you its creator and sends your first-buy coins to your Solark account. If the launch fails, your SOL is sent back automatically. The total includes the launch fee and a small service fee.</p>
-          {NETWORK === "mainnet" && <p className="pt-2 text-center text-xs text-muted">Or pay step by step yourself:</p>}
+          {solarkPair && <p className="text-xs text-muted">Paired with $SOLARK: your first buy is made in $SOLARK, and Solark buys the same $SOLARK on Solana with your SOL.</p>}
+          {twoStep && <p className="pt-2 text-center text-xs text-muted">Or pay step by step yourself:</p>}
         </div>
       )}
-      {(NETWORK === "mainnet" || !tapOn) && (<>
+      {!tapOn && solarkPair && <p className="rounded-lg border border-line p-3 text-sm text-muted">{oneTap?.error || "A $SOLARK pair launches in one tap only. One-tap launch is not available right now."}</p>}
+      {(twoStep || (!tapOn && !solarkPair)) && (<>
       <dl className="space-y-1.5 text-sm">
         <div className="flex justify-between"><dt className="text-muted">Launch fee</dt><dd className="num">{feeSol !== null ? `≈ ${formatUnits(feeSol, 9, 4)} SOL` : "…"}</dd></div>
         <div className="flex justify-between"><dt className="text-muted">Bridge fee</dt><dd className="num">{bridge !== null ? `${formatUnits(bridge, 9, 4)} SOL` : "about 0.002 SOL"}</dd></div>
@@ -360,7 +368,7 @@ export function SolLaunch(p: {
         </ol>
       )}
       {error && <p className="rounded-lg border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
-      {(NETWORK === "mainnet" || !tapOn) && <p className="text-xs text-muted">Two approvals in Phantom: the SOL transfer, then the launch. A little SOL ({formatUnits(GAS_KEEP, 9, 4)}) stays in your Solark account for network fees. Any SOL left over after the swap stays in your account too.</p>}
+      {(twoStep || (!tapOn && !solarkPair)) && <p className="text-xs text-muted">Two approvals in Phantom: the SOL transfer, then the launch. A little SOL ({formatUnits(GAS_KEEP, 9, 4)}) stays in your Solark account for network fees. Any SOL left over after the swap stays in your account too.</p>}
     </div>
   );
 }

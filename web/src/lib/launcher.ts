@@ -9,7 +9,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { Account, CallData, RpcProvider, cairo, type Call } from "starknet";
 import { get, put } from "@vercel/blob";
 import { balanceOf, getConfig, getQuoteTokens, provider } from "./chain";
-import { AVNU_API, LAUNCHPAD_ADDRESS, MIN_FIRST_BUY_LAMPORTS, NETWORK, RPC_URL, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, normalizeAddress } from "./config";
+import { AVNU_API, LAUNCHPAD_ADDRESS, MIN_FIRST_BUY_LAMPORTS, NETWORK, RPC_URL, SOLARK_TOKEN, TOTAL_SUPPLY, VIRTUAL_TOKEN_RESERVE, isSolarkPair, normalizeAddress } from "./config";
 import { tokensOutForQuoteIn } from "./curve";
 import { patientFetch } from "./patientFetch";
 import { SOLANA_UPSTREAMS, fallbackFetch } from "./solrpc";
@@ -31,6 +31,12 @@ const PRICE_HAIRCUT_PCT = 2n;
 
 export type Order = {
   v: 1;
+  /** "launch" (default, older tickets have none) or "buy": a one-tap buy of a $SOLARK-paired coin */
+  kind?: "launch" | "buy";
+  /** buy orders: the coin bought */
+  token?: string;
+  /** buy orders: fewest coins the buyer accepts */
+  minCoins?: string;
   id: string;
   network: string;
   name: string;
@@ -50,7 +56,8 @@ export type Order = {
 
 export type Result =
   | { status: "processing"; at: number }
-  | { status: "launched"; token: string; launchTx: string; handoverTx?: string; at: number }
+  | { status: "launched"; token: string; launchTx: string; handoverTx?: string; at: number; solarkBuySig?: string }
+  | { status: "bought"; token: string; tx: string; at: number; solarkBuySig?: string }
   | { status: "refunded"; reason: string; refundSig: string; at: number }
   | { status: "failed"; reason: string; at: number; refundTo?: string; refundLamports?: string; refundSig?: string };
 
@@ -67,7 +74,7 @@ function orderSecret(): Buffer {
   return createHash("sha256").update("solark-launcher-order:" + s).digest();
 }
 
-async function solKeypair() {
+export async function solKeypair() {
   const { Keypair } = await import("@solana/web3.js");
   const raw = (process.env.LAUNCHER_SOL_SECRET || "").trim();
   // the solana-keygen file format: a JSON array of 64 numbers
@@ -78,13 +85,13 @@ export async function depositAddress(): Promise<string> {
   return (await solKeypair()).publicKey.toBase58();
 }
 
-const launcherProvider = new RpcProvider({ nodeUrl: process.env.LAUNCHER_STARKNET_RPC || RPC_URL, baseFetch: patientFetch });
+export const launcherProvider = new RpcProvider({ nodeUrl: process.env.LAUNCHER_STARKNET_RPC || RPC_URL, baseFetch: patientFetch });
 
-function starkAccount() {
+export function starkAccount() {
   return new Account({ provider: launcherProvider, address: process.env.LAUNCHER_STARK_ADDRESS!, signer: process.env.LAUNCHER_STARK_KEY! });
 }
 
-async function solConnection() {
+export async function solConnection() {
   const { Connection } = await import("@solana/web3.js");
   if (process.env.LAUNCHER_SOLANA_RPC) return new Connection(process.env.LAUNCHER_SOLANA_RPC, "confirmed");
   return new Connection(SOLANA_UPSTREAMS[0], { commitment: "confirmed", fetch: fallbackFetch });
@@ -165,8 +172,16 @@ export async function createOrder(p: { name: string; symbol: string; metadataUri
   const quotes = await getQuoteTokens();
   const q = quotes.find((x) => BigInt(x.address) === BigInt(p.quote));
   if (!q) throw new Error("That pair token is not on the launchpad.");
-  if (p.buyLamports > 0n && NETWORK !== "mainnet" && BigInt(q.address) !== BigInt(STRK)) throw new Error("On the testnet, a first buy needs the STRK pair.");
+  if (p.buyLamports > 0n && NETWORK !== "mainnet" && BigInt(q.address) !== BigInt(STRK) && !isSolarkPair(q.address)) throw new Error("On the testnet, a first buy needs the STRK or $SOLARK pair.");
   const pr = await price(p.buyLamports);
+  const solarkPair = isSolarkPair(q.address);
+  // a $SOLARK pair's first buy comes from Solark's $SOLARK float, not from STRK
+  if (solarkPair) {
+    const { floatBalance, solarkFor } = await import("./solark-bridge");
+    const [need, have] = await Promise.all([solarkFor(p.buyLamports > MIN_FIRST_BUY_LAMPORTS ? p.buyLamports : MIN_FIRST_BUY_LAMPORTS), floatBalance()]);
+    if (have < (need * 11n) / 10n) throw new Error("Solark's $SOLARK stock is low right now. Try a smaller first buy, or try again later.");
+    pr.buyStrk = 0n;
+  }
   // the float pays the fee, the first buy and gas; refuse orders it cannot cover before the user pays
   const feeFromFloat = BigInt(cfg.creationFeeToken) === BigInt(STRK) ? pr.feeStrk : 0n;
   if (pr.floatStrk < feeFromFloat + pr.buyStrk + GAS_RESERVE) throw new Error("One-tap launch is busy right now. Use the two-step launch, or try a smaller first buy.");
@@ -196,7 +211,7 @@ const lockPath = (sig: string) => `launcher/${NETWORK}/sigs/${sig}.lock`;
 const resultPath = (sig: string) => `launcher/${NETWORK}/sigs/${sig}.json`;
 
 // for running the launcher outside Vercel (tests on a PC): plain files instead of Blob
-async function localStore() {
+export async function localStore() {
   const dir = process.env.LAUNCHER_STATE_DIR;
   if (!dir) return null;
   const fs = await import("node:fs/promises");
@@ -219,6 +234,39 @@ async function claimPayment(sig: string, orderId: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Claims a path once (false if it exists already). Used to make sure one payment or burn is used once. */
+export async function claimOnce(path: string, body: string): Promise<boolean> {
+  const local = await localStore();
+  if (local) return local.create(path, body);
+  try {
+    await put(path, body, { access: "public", addRandomSuffix: false, allowOverwrite: false, contentType: "application/json" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function readJson<T>(path: string): Promise<T | null> {
+  const local = await localStore();
+  if (local) {
+    const t = await local.read(path);
+    return t ? (JSON.parse(t) as T) : null;
+  }
+  try {
+    const r = await get(path, { access: "public", useCache: false });
+    if (!r) return null;
+    return (await new Response(r.stream).json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeJson(path: string, v: unknown) {
+  const local = await localStore();
+  if (local) return void (await local.write(path, JSON.stringify(v)));
+  await put(path, JSON.stringify(v), { access: "public", addRandomSuffix: false, allowOverwrite: true, contentType: "application/json" });
 }
 
 export async function readResult(sig: string): Promise<Result | null> {
@@ -338,7 +386,11 @@ async function launch(order: Order): Promise<{ token: string; launchTx: string }
   const calls: Call[] = [];
   let initialBuy = 0n;
   const buyStrk = BigInt(order.buyStrk);
-  if (buyStrk > 0n) {
+  if (isSolarkPair(q.address)) {
+    // paid from Solark's $SOLARK float; the same amount is bought on Solana right after the launch
+    const { solarkFor } = await import("./solark-bridge");
+    initialBuy = await solarkFor(BigInt(order.buyLamports) > MIN_FIRST_BUY_LAMPORTS ? BigInt(order.buyLamports) : MIN_FIRST_BUY_LAMPORTS);
+  } else if (buyStrk > 0n) {
     if (BigInt(q.address) === BigInt(STRK)) initialBuy = buyStrk;
     else {
       const s = await swapStrkCalls(q.address, buyStrk, me);
@@ -397,6 +449,7 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
   if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(sig)) return { status: "failed", reason: "Bad payment id", at: Date.now() };
 
   const prev = await readResult(sig);
+  if (prev?.status === "launched" && prev.handoverTx) return backfill(sig, order, prev);
   if (prev?.status === "launched" && !prev.handoverTx) {
     try {
       const handoverTx = await handover(prev.token, order.starknet);
@@ -426,6 +479,7 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
       return { ...prev, retry: true };
     }
   }
+  if (order.kind === "buy") return fulfillBuy(order, sig, prev);
   if (prev) return prev;
 
   const deposit = await depositAddress();
@@ -469,5 +523,140 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
   } catch {
     // retried on the next call with this payment
   }
-  return r;
+  return backfill(sig, order, r);
+}
+
+/**
+ * After Solark handed out Starknet $SOLARK from its float (a $SOLARK-pair first buy or a one-tap
+ * buy), buy the same amount of real $SOLARK on Solana with the user's SOL so the custody stays
+ * backed. Once per payment; a failure is retried on the next call with the same payment.
+ */
+async function backfill<R extends Result>(sig: string, order: Order, r: R): Promise<R> {
+  if (r.status !== "launched" && r.status !== "bought") return r;
+  if (r.solarkBuySig || !isSolarkPair(order.quote)) return r;
+  const lamports = BigInt(order.buyLamports) > MIN_FIRST_BUY_LAMPORTS ? BigInt(order.buyLamports) : MIN_FIRST_BUY_LAMPORTS;
+  if (!(await claimOnce(`launcher/${NETWORK}/sigs/${sig}.solark`, JSON.stringify({ at: Date.now() })))) return r;
+  try {
+    const { buySolarkOnSolana } = await import("./solark-bridge");
+    const next = { ...r, solarkBuySig: await buySolarkOnSolana(lamports) };
+    await writeResult(sig, next);
+    return next;
+  } catch (e) {
+    // leave it for a person to settle: the SOL stays in the custody wallet; the status page shows the gap
+    console.error("solark backfill failed", sig, e);
+    await writeJson(`launcher/${NETWORK}/solark-owed/${sig}.json`, { lamports: lamports.toString(), at: Date.now(), error: e instanceof Error ? e.message : String(e) });
+    return r;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// one-tap buy of a $SOLARK-paired coin: the user pays SOL once, Solark swaps $SOLARK from its float
+// into the coin on Ekubo and the coins land in the user's Solark account
+// ---------------------------------------------------------------------------------------------
+
+/** Solark's charge for a one-tap buy, lamports: Starknet gas and the Solana swap fee. */
+const BUY_SERVICE_LAMPORTS = BigInt(process.env.LAUNCHER_BUY_SERVICE_LAMPORTS || 2_000_000);
+const MAX_ONE_TAP_BUY_LAMPORTS = BigInt(process.env.LAUNCHER_MAX_ONE_TAP_BUY_LAMPORTS || 5_000_000_000);
+/** Price impact plus a move between the quote and the buy that the buyer accepts. */
+const BUY_SLIPPAGE_PCT = 8n;
+
+async function coinQuote(token: string, solark: bigint) {
+  const { getTokenDirect } = await import("./chain");
+  const t = await getTokenDirect(token);
+  if (!t || !t.poolKey) throw new Error("This coin is not trading yet.");
+  if (!isSolarkPair(t.quote)) throw new Error("One-tap buy is for coins paired with $SOLARK.");
+  const { poolFeeOf } = await import("./ekubo");
+  const net = solark - poolFeeOf(solark, t.poolKey);
+  return { token: t, coins: net > 0n ? tokensOutForQuoteIn(t.quoteReserve, t.tokenReserve, net) : 0n };
+}
+
+export async function priceBuy(token: string, buyLamports: bigint) {
+  const { solarkFor } = await import("./solark-bridge");
+  const solark = await solarkFor(buyLamports);
+  const { coins } = await coinQuote(token, solark);
+  return { lamports: buyLamports + BUY_SERVICE_LAMPORTS, solark, coins, minCoins: (coins * (100n - BUY_SLIPPAGE_PCT)) / 100n };
+}
+
+export async function createBuyOrder(p: { token: string; buyLamports: bigint; solana: string; starknet: string }) {
+  if (p.buyLamports < 1_000_000n || p.buyLamports > MAX_ONE_TAP_BUY_LAMPORTS) throw new Error(`One-tap buys are 0.001 to ${Number(MAX_ONE_TAP_BUY_LAMPORTS) / 1e9} SOL.`);
+  const { floatBalance } = await import("./solark-bridge");
+  const pr = await priceBuy(p.token, p.buyLamports);
+  if (pr.coins === 0n) throw new Error("Too small to buy anything");
+  if ((await floatBalance()) < (pr.solark * 11n) / 10n) throw new Error("Solark's $SOLARK stock is low right now. Try a smaller buy, or try again later.");
+  if ((await balanceOf(STRK, process.env.LAUNCHER_STARK_ADDRESS!)) < GAS_RESERVE) throw new Error("One-tap buy is busy right now. Try again soon.");
+  const order: Order = {
+    v: 1,
+    kind: "buy",
+    id: randomBytes(12).toString("hex"),
+    network: NETWORK,
+    name: "",
+    symbol: "",
+    metadataUri: "",
+    quote: SOLARK_TOKEN,
+    token: normalizeAddress(p.token),
+    minCoins: pr.minCoins.toString(),
+    buyLamports: p.buyLamports.toString(),
+    buyStrk: "0",
+    lamports: pr.lamports.toString(),
+    solana: p.solana,
+    starknet: normalizeAddress(p.starknet),
+    exp: Date.now() + ORDER_TTL_MS,
+  };
+  return { order, ticket: signOrder(order), depositAddress: await depositAddress(), coins: pr.coins };
+}
+
+async function doBuy(order: Order): Promise<string> {
+  const { solarkFor } = await import("./solark-bridge");
+  const { ekuboSwapCalls } = await import("./ekubo");
+  const { EKUBO_ROUTER } = await import("./config");
+  const solark = await solarkFor(BigInt(order.buyLamports));
+  const { token, coins } = await coinQuote(order.token!, solark);
+  const min = BigInt(order.minCoins ?? "0");
+  if (coins < min) throw new Error("The price moved past your limit before the buy");
+  const calls = ekuboSwapCalls(token.poolKey!, SOLARK_TOKEN, token.address, solark, min);
+  // the coins go straight to the buyer: clear_minimum -> clear_minimum_to_recipient
+  calls[2] = { contractAddress: EKUBO_ROUTER, entrypoint: "clear_minimum_to_recipient", calldata: CallData.compile({ token: token.address, minimum: cairo.uint256(min), recipient: order.starknet }) };
+  const acct = starkAccount();
+  const { transaction_hash } = await acct.execute(calls, { tip: 0n });
+  const receipt = (await launcherProvider.waitForTransaction(transaction_hash, { retryInterval: 1500 })) as unknown as Receipt;
+  if (receipt.execution_status === "REVERTED") throw new Error("buy reverted: " + (receipt.revert_reason ?? "").slice(0, 200));
+  return transaction_hash;
+}
+
+async function fulfillBuy(order: Order, sig: string, prev: Result | null): Promise<Result & { retry?: boolean }> {
+  if (prev?.status === "bought") return backfill(sig, order, prev);
+  if (prev) return prev;
+  const deposit = await depositAddress();
+  let paid: Paid = { ok: false, reason: "", retry: true };
+  for (let i = 0; i < 12 && !paid.ok && paid.retry; i++) {
+    paid = await checkPayment(sig, order, deposit).catch(() => ({ ok: false as const, reason: "Solana did not answer", retry: true }));
+    if (!paid.ok && paid.retry) await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (!paid.ok) return { status: "failed", reason: paid.reason, at: Date.now(), retry: paid.retry };
+  if (!(await claimPayment(sig, order.id))) return (await readResult(sig)) ?? { status: "processing", at: Date.now() };
+  await writeResult(sig, { status: "processing", at: Date.now() });
+  let tx: string;
+  try {
+    if (Date.now() > order.exp + 60_000) throw new Error("price expired");
+    tx = await doBuy(order);
+  } catch (e) {
+    console.error("one-tap buy failed", sig, e);
+    const reason = txError(e).slice(0, 160);
+    const pending: Result = { status: "failed", reason: `${reason}. Refund in progress.`, at: Date.now(), refundTo: order.solana, refundLamports: paid.lamports.toString() };
+    await writeResult(sig, pending);
+    try {
+      const refundSig = await refund(order.solana, paid.lamports, (s2) => writeResult(sig, { ...pending, refundSig: s2 }));
+      const r: Result = { status: "refunded", reason, refundSig, at: Date.now() };
+      await writeResult(sig, r);
+      return r;
+    } catch (e2) {
+      console.error("one-tap buy refund failed", sig, e2);
+      const r: Result = { ...pending, reason: `${reason}. The refund did not go through yet; it is retried automatically.` };
+      await writeResult(sig, r);
+      return { ...r, retry: true };
+    }
+  }
+  const r: Result = { status: "bought", token: order.token!, tx, at: Date.now() };
+  await writeResult(sig, r);
+  return backfill(sig, order, r);
 }

@@ -6,9 +6,10 @@ import { TokenAvatar } from "@/components/Brand";
 import { PriceChart } from "@/components/PriceChart";
 import { QuoteBadge } from "@/components/TokenCard";
 import { SolBuy } from "@/components/SolBuy";
+import { SolarkTrade } from "@/components/SolarkTrade";
 import { TradePanel } from "@/components/TradePanel";
 import { getConfig, getToken, getTrades } from "@/lib/chain";
-import { EXPLORER, normalizeAddress } from "@/lib/config";
+import { EXPLORER, isSolarkPair, normalizeAddress } from "@/lib/config";
 import { compact, formatUnits, shortAddress, timeAgo, toNumber, usd } from "@/lib/format";
 import { useAsync, useUsdPrices } from "@/lib/hooks";
 import { marketCap, price, progressPct } from "@/lib/metrics";
@@ -103,7 +104,7 @@ export default function TokenPage({ params }: { params: Promise<{ address: strin
       </div>
 
       <aside className="space-y-4">
-        <SolBuy token={t} onDone={() => { token.reload(); }} />
+        {isSolarkPair(t.quote) ? <SolarkTrade token={t} onDone={() => { token.reload(); }} /> : <SolBuy token={t} onDone={() => { token.reload(); }} />}
         <TradePanel token={t} config={config.data} onDone={() => { token.reload(); }} />
         <div className="card p-5 text-sm">
           <h2 className="font-bold">Safety facts</h2>

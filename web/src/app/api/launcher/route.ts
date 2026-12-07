@@ -1,8 +1,11 @@
-import { createOrder, depositAddress, fulfill, launcherEnabled, price, readOrder, readResult } from "@/lib/launcher";
+import { MIN_FIRST_BUY_LAMPORTS, isSolarkPair } from "@/lib/config";
+import { createBuyOrder, createOrder, depositAddress, fulfill, launcherEnabled, price, priceBuy, readOrder, readResult } from "@/lib/launcher";
 
 /**
  * One-tap launch with SOL.
  *   GET  ?buy=<lamports>            what a launch costs now, and whether one-tap is on
+ *   GET  ?token=<coin>&buy=<lamports>  one-tap buy of a $SOLARK-paired coin: price and coins out
+ *   POST {action:"buy-order", token, buyLamports, solana, starknet}  a signed ticket for a one-tap buy
  *   GET  ?sig=<solana signature>    the state of a paid launch
  *   POST {action:"order", ...}       a signed price ticket and the address to pay
  *   POST {action:"fulfill", ticket, sig}  checks the payment and launches (or refunds)
@@ -25,9 +28,26 @@ export async function GET(req: Request) {
   }
   const buy = u.searchParams.get("buy") ?? "0";
   if (!/^\d{1,15}$/.test(buy)) return fail("Bad amount");
+  const token = u.searchParams.get("token");
+  if (token) {
+    if (!/^0x[0-9a-fA-F]{1,64}$/.test(token)) return fail("Bad address");
+    try {
+      const p = await priceBuy(token, BigInt(buy));
+      return Response.json({ enabled: true, lamports: p.lamports.toString(), solark: p.solark.toString(), coins: p.coins.toString(), minCoins: p.minCoins.toString() });
+    } catch (e) {
+      return Response.json({ enabled: true, error: e instanceof Error ? e.message : "No price right now" });
+    }
+  }
   try {
     const p = await price(BigInt(buy));
-    return Response.json({ enabled: true, depositAddress: await depositAddress(), lamports: p.lamports.toString(), buyStrk: p.buyStrk.toString(), feeStrk: p.feeStrk.toString() });
+    // a $SOLARK pair's first buy is paid in $SOLARK from Solark's float
+    const quote = u.searchParams.get("quote");
+    let solark: string | undefined;
+    if (quote && /^0x[0-9a-fA-F]{1,64}$/.test(quote) && isSolarkPair(quote)) {
+      const { solarkFor } = await import("@/lib/solark-bridge");
+      solark = (await solarkFor(BigInt(buy) > MIN_FIRST_BUY_LAMPORTS ? BigInt(buy) : MIN_FIRST_BUY_LAMPORTS)).toString();
+    }
+    return Response.json({ enabled: true, depositAddress: await depositAddress(), lamports: p.lamports.toString(), buyStrk: p.buyStrk.toString(), feeStrk: p.feeStrk.toString(), solark });
   } catch (e) {
     return Response.json({ enabled: true, error: e instanceof Error ? e.message : "No price right now" });
   }
@@ -44,6 +64,7 @@ type Body = {
   starknet?: string;
   ticket?: string;
   sig?: string;
+  token?: string;
 };
 
 export async function POST(req: Request) {
@@ -69,6 +90,17 @@ export async function POST(req: Request) {
       return Response.json({ ticket: o.ticket, id: o.order.id, depositAddress: o.depositAddress, lamports: o.order.lamports, exp: o.order.exp });
     } catch (e) {
       return fail(e instanceof Error ? e.message : "Could not price this launch", 409);
+    }
+  }
+  if (b.action === "buy-order") {
+    if (!/^0x[0-9a-fA-F]{1,64}$/.test(b.token ?? "") || !/^0x[0-9a-fA-F]{1,64}$/.test(b.starknet ?? "")) return fail("Bad address");
+    if (!SOL_ADDR.test(b.solana ?? "")) return fail("Bad Solana address");
+    if (!/^\d{1,15}$/.test(b.buyLamports ?? "")) return fail("Bad amount");
+    try {
+      const o = await createBuyOrder({ token: b.token!, buyLamports: BigInt(b.buyLamports!), solana: b.solana!, starknet: b.starknet! });
+      return Response.json({ ticket: o.ticket, id: o.order.id, depositAddress: o.depositAddress, lamports: o.order.lamports, coins: o.coins.toString(), minCoins: o.order.minCoins, exp: o.order.exp });
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : "Could not price this buy", 409);
     }
   }
   if (b.action === "fulfill") {

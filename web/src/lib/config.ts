@@ -55,7 +55,21 @@ const SEPOLIA_QUOTES: Record<string, QuoteMeta> = {
   "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7": { symbol: "ETH", name: "Ether", decimals: 18, color: "#8C9EFF" },
 };
 
-export const KNOWN_QUOTES = NETWORK === "mainnet" ? MAINNET_QUOTES : SEPOLIA_QUOTES;
+/**
+ * $SOLARK on Starknet: Solark's own token, carried over from Solana. Solark holds the real
+ * $SOLARK (pump.fun SPL token) on Solana and hands out the same amount here, 1:1. Coins can launch
+ * paired with it. Empty until the Starknet token is deployed (web/scripts/solark-token.mjs).
+ */
+export const SOLARK_TOKEN = process.env.NEXT_PUBLIC_SOLARK_TOKEN ? "0x" + BigInt(process.env.NEXT_PUBLIC_SOLARK_TOKEN).toString(16) : "";
+export const SOLARK_META: QuoteMeta = { symbol: "SOLARK", name: "Solark", decimals: 18, color: "#9D5CFF" };
+/** SPL $SOLARK has 6 decimals, the Starknet token 18: one raw SPL unit is 10^12 here. */
+export const SOLARK_SCALE = 10n ** 12n;
+export const isSolarkPair = (quote: string | undefined | null) => !!quote && !!SOLARK_TOKEN && BigInt(quote) === BigInt(SOLARK_TOKEN);
+
+export const KNOWN_QUOTES: Record<string, QuoteMeta> = {
+  ...(NETWORK === "mainnet" ? MAINNET_QUOTES : SEPOLIA_QUOTES),
+  ...(SOLARK_TOKEN ? { [SOLARK_TOKEN]: SOLARK_META } : {}),
+};
 
 export function normalizeAddress(a: string | bigint): string {
   const n = typeof a === "bigint" ? a : BigInt(a);

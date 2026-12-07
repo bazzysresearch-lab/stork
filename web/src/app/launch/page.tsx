@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ImageUpload } from "@/components/ImageUpload";
 import { useMemo, useState } from "react";
@@ -7,7 +8,7 @@ import { TokenAvatar } from "@/components/Brand";
 import { SolLaunch } from "@/components/SolLaunch";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
-import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, minFirstBuy, normalizeAddress } from "@/lib/config";
+import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, minFirstBuy, normalizeAddress, isSolarkPair } from "@/lib/config";
 import { tokensOutForQuoteIn } from "@/lib/curve";
 import { compact, formatUnits, parseUnits, toNumber } from "@/lib/format";
 import { useAsync } from "@/lib/hooks";
@@ -159,16 +160,22 @@ export default function LaunchPage() {
           <fieldset>
             <legend className="label">Pair with</legend>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {(quotes.data ?? []).map((q) => (
-                <button key={q.address} type="button" aria-pressed={quote?.address === q.address} onClick={() => setQuoteAddr(q.address)} className="rounded-2xl border border-line p-3 text-left transition-colors aria-pressed:border-coral aria-pressed:bg-coral/10">
+              {/* $SOLARK first: Solark's own token */}
+              {[...(quotes.data ?? [])].sort((x, y) => Number(isSolarkPair(y.address)) - Number(isSolarkPair(x.address))).map((q) => (
+                <button key={q.address} type="button" aria-pressed={quote?.address === q.address} onClick={() => setQuoteAddr(q.address)} className={`rounded-2xl border p-3 text-left transition-colors aria-pressed:border-coral aria-pressed:bg-coral/10 ${isSolarkPair(q.address) ? "border-coral/50" : "border-line"}`}>
                   <div className="flex items-center gap-2 font-bold">
                     <span className="h-2.5 w-2.5 rounded-full" style={{ background: q.meta.color }} />
-                    {q.meta.symbol}
+                    {isSolarkPair(q.address) ? "$SOLARK" : q.meta.symbol}
                   </div>
-                  <div className="mt-0.5 truncate text-xs text-muted">{q.meta.name}</div>
+                  <div className="mt-0.5 truncate text-xs text-muted">{isSolarkPair(q.address) ? "Solark's own token" : q.meta.name}</div>
                 </button>
               ))}
             </div>
+            {quote && isSolarkPair(quote.address) && (
+              <p className="mt-2 rounded-lg border border-coral/40 bg-coral/10 p-3 text-sm">
+                Paired with $SOLARK: your coin trades against Solark&apos;s own token. Every buy from Phantom buys real $SOLARK on Solana, and sellers get $SOLARK back in Phantom. <Link className="text-coral hover:underline" href="/solark">How it works</Link>
+              </p>
+            )}
             <p className="mt-2 text-sm text-muted">Buyers pay in this token, the Ekubo pool is priced in it, and your creator fees are paid in it.</p>
           </fieldset>
 
