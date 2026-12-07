@@ -7,6 +7,7 @@ import { provider } from "@/lib/chain";
 import { NETWORK, normalizeAddress } from "@/lib/config";
 import { shortAddress } from "@/lib/format";
 import { connectPhantom, hasPhantom, type PhantomSession } from "@/lib/phantom";
+import { connectEvm, findEvmWallets, forgetEvmAccount, openEvmAccount, type Eip1193, type EvmWalletInfo } from "@/lib/evmwallet";
 
 type InjectedWallet = { id: string; name: string; icon?: string | { dark: string; light: string }; note?: string };
 
@@ -40,8 +41,10 @@ type WalletState = {
   account: Account | null;
   /** raw injected wallet, for wallet-specific requests such as STRK20 */
   wallet: RawWallet | null;
-  /** "solana" when the account is controlled by a Phantom (Solana) key */
-  kind: "starknet" | "solana" | null;
+  /** "solana" when the account is controlled by a Phantom (Solana) key; "evm" when by an EVM wallet's signature (MetaMask, Rabby) */
+  kind: "starknet" | "solana" | "evm" | null;
+  /** the EVM wallet behind an "evm" connection: its address, its provider, and the Solark account's Stark public key */
+  evm: { address: string; provider: Eip1193; publicKey: string } | null;
   /** the Solana address behind a Phantom connection */
   solanaAddress: string | null;
   connecting: boolean;
@@ -49,7 +52,7 @@ type WalletState = {
   disconnect: () => void;
 };
 
-const Ctx = createContext<WalletState>({ address: null, account: null, wallet: null, kind: null, solanaAddress: null, connecting: false, open: () => {}, disconnect: () => {} });
+const Ctx = createContext<WalletState>({ address: null, account: null, wallet: null, kind: null, evm: null, solanaAddress: null, connecting: false, open: () => {}, disconnect: () => {} });
 
 export const useWallet = () => useContext(Ctx);
 
@@ -79,6 +82,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [solanaAddress, setSolanaAddress] = useState<string | null>(null);
   const [phantomHere, setPhantomHere] = useState(false);
+  const [evm, setEvm] = useState<WalletState["evm"]>(null);
+  const [evmWallets, setEvmWallets] = useState<EvmWalletInfo[]>([]);
   const phantomOff = useRef<(() => void) | null>(null);
 
   const applyPhantom = useCallback((s: PhantomSession | null) => {
@@ -133,7 +138,29 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setConnecting(true);
     setError(null);
     try {
-      if (id === PHANTOM_ID) {
+      if (id !== PHANTOM_ID) setEvm(null);
+      if (id.startsWith("evm:")) {
+        phantomOff.current?.();
+        setSolanaAddress(null);
+        const w = (await findEvmWallets()).find((x) => `evm:${x.rdns}` === id);
+        if (!w) throw new Error("That wallet was not found in this browser");
+        const evmAddress = await connectEvm(w.provider, silent);
+        const s = await openEvmAccount(w.provider, evmAddress, silent);
+        setWallet(null);
+        setAccount(s.account);
+        setAddress(s.address);
+        setEvm({ address: evmAddress, provider: w.provider, publicKey: s.publicKey });
+        const onAccounts = (a: unknown) => {
+          // another EVM address is another Solark account: sign in again
+          if (!Array.isArray(a) || String(a[0] ?? "").toLowerCase() !== evmAddress.toLowerCase()) {
+            w.provider.removeListener?.("accountsChanged", onAccounts);
+            setEvm(null);
+            setAccount(null);
+            setAddress(null);
+          }
+        };
+        w.provider.on?.("accountsChanged", onAccounts);
+      } else if (id === PHANTOM_ID) {
         applyPhantom(await connectPhantom(silent));
       } else if (id === METAMASK_ID) {
         phantomOff.current?.();
@@ -180,6 +207,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const open = useCallback(() => {
     setWallets(injectedWallets());
     setPhantomHere(hasPhantom());
+    void findEvmWallets().then(setEvmWallets);
     setError(null);
     setModal(true);
     void findMetaMask().then((mm) => {
@@ -196,16 +224,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(STORAGE_KEY);
     phantomOff.current?.();
     phantomOff.current = null;
+    forgetEvmAccount();
+    setEvm(null);
     setWallet(null);
     setAccount(null);
     setAddress(null);
     setSolanaAddress(null);
   }, []);
 
-  const kind: WalletState["kind"] = !address ? null : solanaAddress ? "solana" : "starknet";
+  const kind: WalletState["kind"] = !address ? null : solanaAddress ? "solana" : evm ? "evm" : "starknet";
   const value = useMemo(
-    () => ({ address, account, wallet, kind, solanaAddress, connecting, open, disconnect }),
-    [address, account, wallet, kind, solanaAddress, connecting, open, disconnect],
+    () => ({ address, account, wallet, kind, evm, solanaAddress, connecting, open, disconnect }),
+    [address, account, wallet, kind, evm, solanaAddress, connecting, open, disconnect],
   );
 
   return (
@@ -233,6 +263,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 {NETWORK !== "mainnet" ? " Testnet: no real funds." : ""}
               </p>
             </div>
+            {evmWallets.length > 0 && (
+              <>
+                <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Or pay with BNB</p>
+                <div className="mt-2 flex flex-col gap-2">
+                  {evmWallets.map((w) => (
+                    <button key={w.uuid} className="btn btn-ghost justify-start" disabled={connecting} onClick={() => connect(`evm:${w.rdns}`)}>
+                      {w.icon.startsWith("data:image") ? <img src={w.icon} alt="" width={20} height={20} /> : null}
+                      {w.name}
+                      <span className="ml-auto text-xs font-normal text-muted">BNB Chain</span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-muted">Your wallet signs one message that opens a Solark account on Starknet for it. Only sign it on solark.fun.</p>
+              </>
+            )}
             {wallets.length > 0 && (
               <>
                 <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-muted">Or a Starknet wallet</p>

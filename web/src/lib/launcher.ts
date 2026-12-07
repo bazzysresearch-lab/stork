@@ -24,6 +24,8 @@ const ORDER_TTL_MS = 10 * 60 * 1000;
 const SERVICE_LAMPORTS = BigInt(process.env.LAUNCHER_SERVICE_LAMPORTS || 3_000_000);
 /** The first buy in SOL is capped so one launch cannot drain the float. */
 const MAX_BUY_LAMPORTS = BigInt(process.env.LAUNCHER_MAX_BUY_LAMPORTS || 250_000_000);
+/** STRK a newly made Solark account gets from the launcher for its own first transactions. */
+export const NEW_ACCOUNT_GAS = 10n ** 18n;
 /** STRK the float always keeps back for gas. */
 const GAS_RESERVE = 5n * 10n ** 18n;
 /** The SOL price is taken 2% under AVNU's quote, so a move while the user approves cannot leave the float short. */
@@ -31,6 +33,14 @@ const PRICE_HAIRCUT_PCT = 2n;
 
 export type Order = {
   v: 1;
+  /**
+   * What the user pays with. "sol" (default, older tickets have none) or "bnb" (BNB on BSC).
+   * For "bnb" orders the amount fields hold wei instead of lamports and `solana` holds the
+   * payer's EVM address.
+   */
+  pay?: "sol" | "bnb";
+  /** a fresh Solark account (OpenZeppelin, this Stark public key) that the launcher deploys for the user */
+  newAccountKey?: string;
   id: string;
   network: string;
   name: string;
@@ -154,24 +164,51 @@ export async function price(buyLamports: bigint): Promise<Pricing> {
   return { lamports: feeLamports + buyLamports + SERVICE_LAMPORTS, buyStrk, feeStrk, perSol, floatStrk };
 }
 
+/** Solark's charge for a launch paid in BNB, wei (Starknet gas and price risk). */
+const BNB_SERVICE_WEI = BigInt(process.env.LAUNCHER_BNB_SERVICE_WEI || 1_000_000_000_000_000); // 0.001 BNB
+/** smallest and largest first buy paid in BNB, wei */
+export const MIN_FIRST_BUY_WEI = BigInt(process.env.LAUNCHER_BNB_MIN_BUY_WEI || 200_000_000_000_000); // 0.0002 BNB
+const MAX_BUY_WEI = BigInt(process.env.LAUNCHER_BNB_MAX_BUY_WEI || 400_000_000_000_000_000); // 0.4 BNB
+
+/** A launch paid in BNB: `lamports` here is the total in wei, `buyStrk` what the first buy is worth in STRK. */
+export async function priceBnb(buyWei: bigint, newAccount: boolean): Promise<Pricing> {
+  if (buyWei < MIN_FIRST_BUY_WEI) buyWei = MIN_FIRST_BUY_WEI;
+  const { strkPerBnb } = await import("./evmpay");
+  const cfg = await getConfig();
+  const [raw, feeStrk, floatStrk] = await Promise.all([strkPerBnb(), feeInStrk(cfg.creationFeeToken, cfg.creationFeeAmount), balanceOf(STRK, process.env.LAUNCHER_STARK_ADDRESS!)]);
+  const perBnb = (raw * (100n - PRICE_HAIRCUT_PCT)) / 100n;
+  const buyStrk = (buyWei * perBnb) / 10n ** 18n;
+  const extraStrk = feeStrk + (newAccount ? NEW_ACCOUNT_GAS : 0n);
+  const feeWei = (extraStrk * 10n ** 18n + perBnb - 1n) / perBnb;
+  return { lamports: feeWei + buyWei + BNB_SERVICE_WEI, buyStrk, feeStrk, perSol: perBnb, floatStrk };
+}
+
 // ---------------------------------------------------------------------------------------------
 // creating an order
 // ---------------------------------------------------------------------------------------------
 
-export async function createOrder(p: { name: string; symbol: string; metadataUri: string; quote: string; buyLamports: bigint; solana: string; starknet: string }) {
+export async function createOrder(p: { name: string; symbol: string; metadataUri: string; quote: string; buyLamports: bigint; solana: string; starknet: string; pay?: "sol" | "bnb"; newAccountKey?: string }) {
   const cfg = await getConfig();
   if (cfg.launchesPaused) throw new Error("Launches are paused right now.");
-  if (p.buyLamports < 0n || p.buyLamports > MAX_BUY_LAMPORTS) throw new Error(`The first buy can be at most ${Number(MAX_BUY_LAMPORTS) / 1e9} SOL with one-tap launch.`);
+  const bnb = p.pay === "bnb";
+  if (bnb) {
+    if (p.buyLamports < 0n || p.buyLamports > MAX_BUY_WEI) throw new Error(`The first buy can be at most ${Number(MAX_BUY_WEI) / 1e18} BNB with one-tap launch.`);
+    if (p.newAccountKey) {
+      const { accountAddress } = await import("./evmaccount");
+      if (BigInt(accountAddress(p.newAccountKey)) !== BigInt(p.starknet)) throw new Error("That Solark account does not match its key");
+    }
+  } else if (p.buyLamports < 0n || p.buyLamports > MAX_BUY_LAMPORTS) throw new Error(`The first buy can be at most ${Number(MAX_BUY_LAMPORTS) / 1e9} SOL with one-tap launch.`);
   const quotes = await getQuoteTokens();
   const q = quotes.find((x) => BigInt(x.address) === BigInt(p.quote));
   if (!q) throw new Error("That pair token is not on the launchpad.");
   if (p.buyLamports > 0n && NETWORK !== "mainnet" && BigInt(q.address) !== BigInt(STRK)) throw new Error("On the testnet, a first buy needs the STRK pair.");
-  const pr = await price(p.buyLamports);
+  const pr = bnb ? await priceBnb(p.buyLamports, !!p.newAccountKey) : await price(p.buyLamports);
   // the float pays the fee, the first buy and gas; refuse orders it cannot cover before the user pays
   const feeFromFloat = BigInt(cfg.creationFeeToken) === BigInt(STRK) ? pr.feeStrk : 0n;
-  if (pr.floatStrk < feeFromFloat + pr.buyStrk + GAS_RESERVE) throw new Error("One-tap launch is busy right now. Use the two-step launch, or try a smaller first buy.");
+  if (pr.floatStrk < feeFromFloat + pr.buyStrk + (p.newAccountKey ? NEW_ACCOUNT_GAS : 0n) + GAS_RESERVE) throw new Error("One-tap launch is busy right now. Use the two-step launch, or try a smaller first buy.");
   const order: Order = {
     v: 1,
+    ...(bnb ? { pay: "bnb" as const, newAccountKey: p.newAccountKey } : {}),
     id: randomBytes(12).toString("hex"),
     network: NETWORK,
     name: p.name,
@@ -185,7 +222,8 @@ export async function createOrder(p: { name: string; symbol: string; metadataUri
     starknet: normalizeAddress(p.starknet),
     exp: Date.now() + ORDER_TTL_MS,
   };
-  return { order, ticket: signOrder(order), depositAddress: await depositAddress() };
+  const deposit = bnb ? (await import("./evmpay")).evmDepositAddress() : await depositAddress();
+  return { order, ticket: signOrder(order), depositAddress: deposit };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -249,6 +287,13 @@ async function writeResult(sig: string, r: Result) {
 type Paid = { ok: true; lamports: bigint } | { ok: false; reason: string; retry?: boolean };
 
 async function checkPayment(sig: string, order: Order, deposit: string): Promise<Paid> {
+  if (order.pay === "bnb") {
+    const { checkBnbPayment } = await import("./evmpay");
+    const r = await checkBnbPayment(sig, { payer: order.solana, orderId: order.id, wei: BigInt(order.lamports) });
+    if (!r.ok) return r;
+    if (r.at > order.exp + 60_000) return { ok: false, reason: "The payment came after the price expired" };
+    return { ok: true, lamports: r.wei };
+  }
   const conn = await solConnection();
   const tx = await conn.getParsedTransaction(sig, { maxSupportedTransactionVersion: 0, commitment: "confirmed" });
   if (!tx) return { ok: false, reason: "Payment not seen on Solana yet", retry: true };
@@ -272,6 +317,8 @@ async function checkPayment(sig: string, order: Order, deposit: string): Promise
  * by polling (no websocket, which serverless functions often cannot hold open).
  */
 async function refund(to: string, lamports: bigint, onSent?: (sig: string) => Promise<void>): Promise<string> {
+  // an EVM address: the payment was BNB
+  if (/^0x[0-9a-fA-F]{40}$/.test(to)) return (await import("./evmpay")).refundBnb(to, lamports, onSent);
   const { PublicKey, SystemProgram, Transaction } = await import("@solana/web3.js");
   const kp = await solKeypair();
   const conn = await solConnection();
@@ -296,6 +343,7 @@ async function refund(to: string, lamports: bigint, onSent?: (sig: string) => Pr
 }
 
 async function refundStatus(sig: string): Promise<"ok" | "failed" | "unknown"> {
+  if (/^0x[0-9a-fA-F]{64}$/.test(sig)) return (await import("./evmpay")).bnbRefundStatus(sig);
   const conn = await solConnection();
   const st = (await conn.getSignatureStatuses([sig], { searchTransactionHistory: true })).value[0];
   if (!st) return "unknown";
@@ -376,10 +424,19 @@ async function launch(order: Order): Promise<{ token: string; launchTx: string }
 }
 
 /** Gives the user the creator role and every coin the launcher holds of the new token. */
-async function handover(token: string, user: string): Promise<string> {
+async function handover(token: string, user: string, newAccountKey?: string): Promise<string> {
   const acct = starkAccount();
   const coins = await balanceOf(token, acct.address);
-  const calls: Call[] = [{ contractAddress: LAUNCHPAD_ADDRESS, entrypoint: "transfer_creator", calldata: CallData.compile({ token, new_creator: user }) }];
+  const calls: Call[] = [];
+  // a BNB-wallet user without a Starknet account: deploy the Solark account their wallet signature
+  // controls (same address as a self-deploy), and give it a little STRK for its own gas
+  if (newAccountKey) {
+    const { deployCalls } = await import("./evmaccount");
+    const deployed = await launcherProvider.getClassHashAt(user).then(() => true, () => false);
+    if (!deployed) calls.push(...deployCalls(newAccountKey, user));
+    if ((await balanceOf(STRK, user)) < NEW_ACCOUNT_GAS) calls.push({ contractAddress: STRK, entrypoint: "transfer", calldata: CallData.compile({ recipient: user, amount: cairo.uint256(NEW_ACCOUNT_GAS) }) });
+  }
+  calls.push({ contractAddress: LAUNCHPAD_ADDRESS, entrypoint: "transfer_creator", calldata: CallData.compile({ token, new_creator: user }) });
   if (coins > 0n) calls.push({ contractAddress: token, entrypoint: "transfer", calldata: CallData.compile({ recipient: user, amount: cairo.uint256(coins) }) });
   const { transaction_hash } = await acct.execute(calls, { tip: 0n });
   const receipt = (await launcherProvider.waitForTransaction(transaction_hash, { retryInterval: 1500 })) as unknown as Receipt;
@@ -394,12 +451,12 @@ async function handover(token: string, user: string): Promise<string> {
 export async function fulfill(ticket: string, sig: string): Promise<Result & { retry?: boolean }> {
   const order = readOrder(ticket);
   if (!order || order.network !== NETWORK) return { status: "failed", reason: "This launch ticket is not valid", at: Date.now() };
-  if (!/^[1-9A-HJ-NP-Za-km-z]{64,90}$/.test(sig)) return { status: "failed", reason: "Bad payment id", at: Date.now() };
+  if (!(order.pay === "bnb" ? /^0x[0-9a-fA-F]{64}$/ : /^[1-9A-HJ-NP-Za-km-z]{64,90}$/).test(sig)) return { status: "failed", reason: "Bad payment id", at: Date.now() };
 
   const prev = await readResult(sig);
   if (prev?.status === "launched" && !prev.handoverTx) {
     try {
-      const handoverTx = await handover(prev.token, order.starknet);
+      const handoverTx = await handover(prev.token, order.starknet, order.newAccountKey);
       const r: Result = { ...prev, handoverTx, at: Date.now() };
       await writeResult(sig, r);
       return r;
@@ -428,8 +485,8 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
   }
   if (prev) return prev;
 
-  const deposit = await depositAddress();
-  // the payment may still be landing: wait up to ~25 s for Solana to confirm it
+  const deposit = order.pay === "bnb" ? "" : await depositAddress();
+  // the payment may still be landing: wait up to ~25 s for the chain to confirm it
   let paid: Paid = { ok: false, reason: "", retry: true };
   for (let i = 0; i < 12 && !paid.ok && paid.retry; i++) {
     paid = await checkPayment(sig, order, deposit).catch(() => ({ ok: false as const, reason: "Solana did not answer", retry: true }));
@@ -464,7 +521,7 @@ export async function fulfill(ticket: string, sig: string): Promise<Result & { r
   let r: Result = { status: "launched", ...launched, at: Date.now() };
   await writeResult(sig, r);
   try {
-    r = { ...r, handoverTx: await handover(launched.token, order.starknet) };
+    r = { ...r, handoverTx: await handover(launched.token, order.starknet, order.newAccountKey) };
     await writeResult(sig, r);
   } catch {
     // retried on the next call with this payment

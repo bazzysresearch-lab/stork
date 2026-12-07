@@ -5,6 +5,7 @@ import { ImageUpload } from "@/components/ImageUpload";
 import { useMemo, useState } from "react";
 import { TokenAvatar } from "@/components/Brand";
 import { SolLaunch } from "@/components/SolLaunch";
+import { BnbLaunch } from "@/components/BnbLaunch";
 import { useWallet } from "@/components/Wallet";
 import { balanceOf, getConfig, getQuoteTokens, provider, safeUrl } from "@/lib/chain";
 import { KNOWN_QUOTES, PREVIEW_MODE, TOTAL_SUPPLY, USDC, VIRTUAL_TOKEN_RESERVE, minFirstBuy, normalizeAddress } from "@/lib/config";
@@ -197,6 +198,10 @@ export default function LaunchPage() {
           {kind === "solana" && (
             <SolLaunch valid={formValid} quote={quote} cfg={cfg ?? undefined} maxPct={maxPct} build={buildForm} onLaunched={(t) => router.push(t ? `/token/${t}` : "/")} />
           )}
+          {kind === "evm" && (
+            <BnbLaunch valid={formValid} quote={quote} cfg={cfg ?? undefined} maxPct={maxPct} build={buildForm} onLaunched={(t) => router.push(t ? `/token/${t}` : "/")} />
+          )}
+          {kind === "evm" && <p className="text-center text-xs text-muted">Or, if your Solark account already holds the pair token, launch with it directly:</p>}
           {kind === "solana" && <p className="text-center text-xs text-muted">Or, if your Solark account already holds the pair token, launch with it directly:</p>}
           {short && <p className="rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">Not enough balance. {short}</p>}
           {error && <p className="rounded-2xl border border-down/40 bg-down/10 p-3 text-sm text-down">{error}</p>}
